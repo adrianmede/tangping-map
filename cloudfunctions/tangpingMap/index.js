@@ -1,6 +1,6 @@
 const cloud = require('wx-server-sdk')
 const { LimitError, enforceLimits, createUnlock, verifyUnlock, hasActiveMembership, savePaymentOrder, getPaymentOrder, consumePaymentOrder } = require('./guard')
-const { createPaymentOrder, isProviderOrderPaid, queryProviderOrder } = require('./entitlements')
+const { createPaymentOrder, getAccessToken, isProviderOrderPaid, notifyProvidedGoods, queryProviderOrder } = require('./entitlements')
 const cities = require('./cities')
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV, traceUser: true })
 const plans = [
@@ -8,6 +8,44 @@ const plans = [
   { plan: 'half_year', productId: String(process.env.PRODUCT_MEMBER_ID || ''), priceFen: 1990, durationDays: 180, title: '半年会员', benefits: ['180 天内全部地点', '每次新测算都可查看完整榜单'] },
 ]
 const isMockPayment = () => String(process.env.MOCK_PAYMENT || '1') !== '0'
+async function queryProviderOrderWithRefresh({ openid, order, context }) {
+  const apiBase = process.env.WX_API_BASE_URL
+  const appId = process.env.WX_APPID || (context && context.APPID)
+  const accessTokenOptions = { appId, appSecret: process.env.WX_APP_SECRET, apiBase }
+  const fetchToken = async (forceRefresh = false) => {
+    try { return await getAccessToken({ ...accessTokenOptions, forceRefresh }) } catch (error) { console.error('access_token request failed', error && error.message); return '' }
+  }
+  let accessToken = await fetchToken()
+  let providerOrder = null
+  try {
+    if (accessToken) providerOrder = await queryProviderOrder({ openid, orderId: order.orderId, env: order.env, accessToken, appKey: process.env.WX_VIRTUAL_PAYMENT_APP_KEY, apiBase })
+  } catch (error) { console.error('query_order request failed', error && error.message) }
+  if (!providerOrder && appId && process.env.WX_APP_SECRET) {
+    accessToken = await fetchToken(true)
+    try {
+      if (accessToken) providerOrder = await queryProviderOrder({ openid, orderId: order.orderId, env: order.env, accessToken, appKey: process.env.WX_VIRTUAL_PAYMENT_APP_KEY, apiBase })
+    } catch (error) { console.error('query_order retry failed', error && error.message) }
+  }
+  return providerOrder
+}
+async function notifyProviderGoodsWithRefresh({ order, providerOrder, context }) {
+  const apiBase = process.env.WX_API_BASE_URL
+  const appId = process.env.WX_APPID || (context && context.APPID)
+  const tokenOptions = { appId, appSecret: process.env.WX_APP_SECRET, apiBase }
+  const fetchToken = async (forceRefresh = false) => {
+    try { return await getAccessToken({ ...tokenOptions, forceRefresh }) } catch (error) { console.error('access_token request failed', error && error.message); return '' }
+  }
+  let accessToken = await fetchToken()
+  if (!accessToken && appId && process.env.WX_APP_SECRET) accessToken = await fetchToken(true)
+  if (!accessToken) return false
+  const notify = async () => {
+    try { return await notifyProvidedGoods({ orderId: order.orderId, wxOrderId: providerOrder.wxpay_order_id, env: order.env, accessToken, apiBase }) } catch (error) { console.error('notify_provide_goods request failed', error && error.message); return false }
+  }
+  if (await notify()) return true
+  if (!appId || !process.env.WX_APP_SECRET) return false
+  accessToken = await fetchToken(true)
+  return Boolean(accessToken && await notify())
+}
 async function getSessionKey(loginCode, expectedOpenid, context) {
   const contextSessionKey = context && (context.SESSIONKEY || context.SESSION_KEY || context.session_key)
   if (contextSessionKey) return String(contextSessionKey)
@@ -67,11 +105,16 @@ exports.main = async (event = {}) => {
         if (!plan.productId) return { ok: false, action, requestId, error: { code: 'PAYMENT_NOT_CONFIGURED', message: '微信虚拟支付商品 ID 尚未配置，暂不能发放解锁凭证', retryable: false } }
         const order = await getPaymentOrder(payment.orderId)
         if (!order || order.openid !== OPENID || order.requestId !== requestId || order.plan !== plan.plan || order.productId !== plan.productId || order.amountFen !== plan.priceFen) return { ok: false, action, requestId, error: { code: 'PAYMENT_ORDER_INVALID', message: '支付订单无效或已过期', retryable: false } }
-        const providerOrder = await queryProviderOrder({ openid: OPENID, orderId: order.orderId, env: order.env, accessToken: process.env.WX_VIRTUAL_PAYMENT_ACCESS_TOKEN, appKey: process.env.WX_VIRTUAL_PAYMENT_APP_KEY, apiBase: process.env.WX_API_BASE_URL })
+        const providerOrder = await queryProviderOrderWithRefresh({ openid: OPENID, order, context: wxContext })
         if (!isProviderOrderPaid(providerOrder, { orderId: order.orderId, amountFen: order.amountFen })) return { ok: false, action, requestId, error: { code: 'PAYMENT_REQUIRED', message: '微信服务端查单未确认已支付，暂不能发放解锁凭证', retryable: true } }
         const transactionId = providerOrder.wxpay_order_id || providerOrder.channel_order_id || providerOrder.order_id
         if (!transactionId || !(await consumePaymentOrder(payment.orderId, transactionId))) return { ok: false, action, requestId, error: { code: 'PAYMENT_REQUIRED', message: '支付订单已消费或查单结果无效', retryable: false } }
         payment.transactionId = transactionId
+        // Order consumption is the single entitlement gate. The provider
+        // notification is retried after a transient failure, while createUnlock
+        // remains idempotent through the transaction record.
+        const notified = await notifyProviderGoodsWithRefresh({ order, providerOrder, context: wxContext })
+        if (!notified) return { ok: false, action, requestId, error: { code: 'PAYMENT_DELIVERY_PENDING', message: '支付已确认，发货通知尚未成功，请稍后重试', retryable: true } }
       }
       return { ok: true, action, requestId, unlockToken: await createUnlock(OPENID, requestId, plan.plan, payment), plan, mode: isMockPayment() ? 'mock' : 'provider-ready' }
     }

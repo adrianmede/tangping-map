@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error The cloud function helper is plain JavaScript by design.
-import { createPaymentOrder, isMembershipActive, isPaymentOrderConsumable, isProviderOrderPaid, membershipKey, nextMembershipExpiry, paymentQueryPayload, queryOrderSignature } from '../cloudfunctions/tangpingMap/entitlements'
+import { createPaymentOrder, getAccessToken, isMembershipActive, isPaymentOrderConsumable, isProviderOrderPaid, membershipKey, nextMembershipExpiry, notifyProvidedGoods, paymentQueryPayload, queryOrderSignature } from '../cloudfunctions/tangpingMap/entitlements'
 
 describe('半年会员权益', () => {
   it('按 openid 记录并只由到期时间决定是否有效', () => {
@@ -61,5 +61,47 @@ describe('服务端微信查单', () => {
     expect(isProviderOrderPaid({ status: 2, order_id: 'tp-order-a', paid_fee: 290 }, { orderId: 'tp-order-a', amountFen: 290 })).toBe(true)
     expect(isProviderOrderPaid({ status: 2, order_id: 'tp-order-a', paid_fee: 1 }, { orderId: 'tp-order-a', amountFen: 290 })).toBe(false)
     expect(isProviderOrderPaid({ status: 1, order_id: 'tp-order-a', paid_fee: 290 }, { orderId: 'tp-order-a', amountFen: 290 })).toBe(false)
+  })
+})
+
+describe('access_token 获取和发货通知', () => {
+  it('使用 appid + secret 获取并缓存短期 token，forceRefresh 会重新获取', async () => {
+    const calls: Array<{ url: string; body: string; method: string }> = []
+    let sequence = 0
+    const request = async (url: string, body: string, method: string) => {
+      calls.push({ url, body, method })
+      sequence += 1
+      return { access_token: `token-${sequence}`, expires_in: 7200 }
+    }
+    const first = await getAccessToken({ appId: 'wx-test', appSecret: 'secret-test', apiBase: 'https://api.test', request, forceRefresh: true, now: 1_000_000 })
+    const cached = await getAccessToken({ appId: 'wx-test', appSecret: 'secret-test', apiBase: 'https://api.test', request, now: 1_001_000 })
+    const refreshed = await getAccessToken({ appId: 'wx-test', appSecret: 'secret-test', apiBase: 'https://api.test', request, forceRefresh: true, now: 1_002_000 })
+    expect(first).toBe('token-1')
+    expect(cached).toBe('token-1')
+    expect(refreshed).toBe('token-2')
+    expect(calls).toHaveLength(2)
+    expect(calls[0].method).toBe('GET')
+    expect(calls[0].body).toBe('')
+    expect(calls[0].url).toContain('/cgi-bin/token?grant_type=client_credential')
+  })
+
+  it('发货通知按微信订单号发送，失败可识别并由上层重试', async () => {
+    const calls: Array<{ url: string; body: string }> = []
+    const request = async (url: string, body: string) => {
+      calls.push({ url, body })
+      return calls.length === 1 ? { errcode: 40001, errmsg: 'invalid credential' } : { errcode: 0 }
+    }
+    const failed = await notifyProvidedGoods({ wxOrderId: 'wx-order-1', env: 1, accessToken: 'expired', apiBase: 'https://api.test', request })
+    expect(failed).toBe(false)
+    const succeeded = await notifyProvidedGoods({ wxOrderId: 'wx-order-1', env: 1, accessToken: 'fresh', apiBase: 'https://api.test', request })
+    expect(succeeded).toBe(true)
+    expect(JSON.parse(calls[1].body)).toEqual({ wx_order_id: 'wx-order-1', env: 1 })
+    expect(calls[0].url).toContain('/xpay/notify_provide_goods?access_token=expired')
+  })
+
+  it('缺少 token 或订单标识时拒绝发货通知', async () => {
+    const request = async () => ({ errcode: 0 })
+    expect(await notifyProvidedGoods({ wxOrderId: 'wx-order-1', request })).toBe(false)
+    expect(await notifyProvidedGoods({ accessToken: 'token', request })).toBe(false)
   })
 })

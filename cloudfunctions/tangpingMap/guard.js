@@ -93,6 +93,10 @@ async function consumePaymentOrder(orderId, transactionId) {
       throw error
     }
     const order = snapshot && snapshot.data
+    // A retry after the provider notification failed must be able to continue
+    // the same delivery attempt without consuming the order twice. A different
+    // transaction can never reuse an already consumed order.
+    if (order && order.status === 'consumed' && order.transactionId === transactionId) return true
     if (!isPaymentOrderConsumable(order)) return false
     await ref.update({ data: { status: 'consumed', transactionId, consumedAt: new Date() } })
     return true

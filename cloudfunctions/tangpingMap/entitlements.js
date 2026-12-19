@@ -15,6 +15,9 @@ function nextMembershipExpiry(existing, durationDays, now = Date.now()) {
 
 const PAYMENT_URI = 'requestVirtualPayment'
 const QUERY_ORDER_URI = '/xpay/query_order'
+const TOKEN_URI = '/cgi-bin/token'
+const PROVIDE_GOODS_URI = '/xpay/notify_provide_goods'
+const tokenCache = { value: '', expiresAt: 0 }
 
 function paymentOrderPayload(order = {}) {
   return JSON.stringify({
@@ -53,6 +56,22 @@ function queryOrderSignature(payload, appKey) {
   return crypto.createHmac('sha256', String(appKey)).update(`${QUERY_ORDER_URI}&${payload}`).digest('hex')
 }
 
+async function getAccessToken({ accessToken = '', appId = process.env.WX_APPID, appSecret = process.env.WX_APP_SECRET, apiBase = 'https://api.weixin.qq.com', request = defaultHttpRequest, forceRefresh = false, now = Date.now() } = {}) {
+  if (!forceRefresh && tokenCache.value && tokenCache.expiresAt > now + 60_000) return tokenCache.value
+  if (appId && appSecret) {
+    const url = `${String(apiBase).replace(/\/$/, '')}${TOKEN_URI}?grant_type=client_credential&appid=${encodeURIComponent(appId)}&secret=${encodeURIComponent(appSecret)}`
+    const response = await request(url, '', 'GET')
+    const expiresIn = Number(response && response.expires_in)
+    if (response && response.access_token && Number.isFinite(expiresIn) && expiresIn > 0) {
+      tokenCache.value = String(response.access_token)
+      tokenCache.expiresAt = now + expiresIn * 1000
+      return tokenCache.value
+    }
+  }
+  if (accessToken) return String(accessToken)
+  return ''
+}
+
 function queryProviderOrder({ openid, orderId, env = 0, accessToken, appKey, apiBase = 'https://api.weixin.qq.com', request = defaultHttpRequest }) {
   if (!openid || !orderId || !accessToken || !appKey) return Promise.resolve(null)
   const payload = paymentQueryPayload({ openid, env, orderId })
@@ -64,18 +83,31 @@ function queryProviderOrder({ openid, orderId, env = 0, accessToken, appKey, api
 function defaultHttpRequest(url, body) {
   return new Promise((resolve, reject) => {
     const https = require('https')
-    const request = https.request(url, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (response) => {
+    const method = arguments[2] || 'POST'
+    const headers = method === 'GET'
+      ? {}
+      : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body || '') }
+    const request = https.request(url, { method, headers }, (response) => {
       let raw = ''
       response.setEncoding('utf8')
       response.on('data', (chunk) => { raw += chunk })
       response.on('end', () => {
+        if (!raw) return resolve({})
         try { resolve(JSON.parse(raw)) } catch (error) { reject(error) }
       })
     })
     request.on('error', reject)
-    request.write(body)
+    if (method !== 'GET' && body) request.write(body)
     request.end()
   })
+}
+
+async function notifyProvidedGoods({ orderId, wxOrderId, env = 0, accessToken, apiBase = 'https://api.weixin.qq.com', request = defaultHttpRequest }) {
+  if (!accessToken || (!orderId && !wxOrderId)) return false
+  const url = `${String(apiBase).replace(/\/$/, '')}${PROVIDE_GOODS_URI}?access_token=${encodeURIComponent(accessToken)}`
+  const payload = JSON.stringify({ ...(wxOrderId ? { wx_order_id: String(wxOrderId) } : { order_id: String(orderId) }), env: Number(env || 0) })
+  const response = await request(url, payload)
+  return Boolean(response && Number(response.errcode || 0) === 0)
 }
 
 function createPaymentOrder({ openid, requestId, plan, appKey, sessionKey, offerId, env = 0 }) {
@@ -88,4 +120,4 @@ function createPaymentOrder({ openid, requestId, plan, appKey, sessionKey, offer
   return { ...order, signData, paySig, signature }
 }
 
-module.exports = { membershipKey, isMembershipActive, nextMembershipExpiry, paymentOrderPayload, isPaymentOrderConsumable, paymentQueryPayload, isProviderOrderPaid, queryOrderSignature, queryProviderOrder, createPaymentOrder, PAYMENT_URI, QUERY_ORDER_URI }
+module.exports = { membershipKey, isMembershipActive, nextMembershipExpiry, paymentOrderPayload, isPaymentOrderConsumable, paymentQueryPayload, isProviderOrderPaid, queryOrderSignature, queryProviderOrder, getAccessToken, notifyProvidedGoods, createPaymentOrder, PAYMENT_URI, QUERY_ORDER_URI, TOKEN_URI, PROVIDE_GOODS_URI }

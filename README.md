@@ -52,7 +52,7 @@ npm run build:h5
 
 城市成本由云函数 `cloudfunctions/tangpingMap/cities.js` 维护，当前包含 30+ 个城市、县城、乡镇和农村档。农村档注明自有房或自种菜假设，成本分为房租、吃饭、交通、医疗四项估算，四项之和就是页面显示的总价。免费接口只下发按成本排序后的前 5 个地点，付费接口通过解锁凭证后才下发全量。
 
-`MOCK_PAYMENT=1` 时只允许开发测试中的模拟解锁。`MOCK_PAYMENT=0` 时，云函数必须配置商品 ID、`WX_VIRTUAL_PAYMENT_OFFER_ID`、正式环境 AppKey 和微信服务端 access token。云函数按微信官方格式生成 JSON `signData`，其中包含 `offerId`、`buyQuantity`、`env`、`currencyType`、`productId`、`goodsPrice`、`outTradeNo` 和 `attach`，再按 `requestVirtualPayment&signData` 生成 `paySig`，按 `session_key` 生成 `signature`。小程序只把订单号交给 `paymentQuery`，云函数使用 `query_order` 按 `outTradeNo` 向微信服务端查单，只有官方订单状态为已支付且金额匹配时才消费订单并发放权益。客户端传入的状态、金额、交易号或签名不参与解锁判定。缺少配置或查单结果无效时不会发放 `unlockToken`。H5 只保留模拟模式。
+`MOCK_PAYMENT=1` 时只允许开发测试中的模拟解锁。`MOCK_PAYMENT=0` 时，云函数必须配置商品 ID、`WX_VIRTUAL_PAYMENT_OFFER_ID`、`WX_VIRTUAL_PAYMENT_APP_KEY`、小程序 `WX_APPID` 和 `WX_APP_SECRET`。云函数按微信官方格式生成 JSON `signData`，其中包含 `offerId`、`buyQuantity`、`env`、`currencyType`、`productId`、`goodsPrice`、`outTradeNo` 和 `attach`，再按 `requestVirtualPayment&signData` 生成 `paySig`，按 `session_key` 生成 `signature`。小程序只把订单号交给 `paymentQuery`，云函数使用 `query_order` 按 `outTradeNo` 向微信服务端查单，只有官方订单状态为已支付且金额匹配时才原子消费订单。消费成功后调用 `notify_provide_goods` 发货通知，通知失败返回可重试错误，同一交易重试不会重复发放权益。access_token 由 `WX_APPID` + `WX_APP_SECRET` 自动获取并在云函数内缓存，查单和发货通知遇到失效 token 时各刷新重试一次，不再配置或依赖静态 access_token。客户端传入的状态、金额、交易号或签名不参与解锁判定。缺少配置或查单结果无效时不会发放 `unlockToken`。H5 只保留模拟模式。
 
 半年会员保存在 `tangping_memberships`，权益键是 openid，记录包含 `expiresAt`。后续新的测算请求会按 openid 查询有效期，不把会员权益绑定到某一个 requestId。
 
@@ -62,7 +62,15 @@ npm run build:h5
 
 1. 注册并认证小程序主体，按主体类型准备个体户或企业资料。
 2. 按实际经营地和服务内容完成备案，补充主体、负责人和域名信息。
-3. 在微信公众平台申请并配置虚拟支付能力，创建与 `.env` 对应的商品 ID。
+3. 在微信公众平台申请并配置虚拟支付能力，创建与云函数环境变量对应的商品 ID、offerId 和 AppKey，并配置小程序 AppID/AppSecret 供云函数自动换取 access_token。
 4. 将 `MOCK_PAYMENT` 切换为正式支付实现，补充订单、支付回调、退款和权益幂等校验。
 5. 在隐私政策中补齐经认证运营主体、联系方式、第三方 SDK 和数据保存期限。当前开发版已注明 GitHub 维护者和 issue 联系入口。
 6. 使用微信开发者工具完成隐私弹窗、权限申请、支付沙盒和真机验收后，再提交审核。
+
+## 真支付沙箱联调
+
+1. 在云函数环境变量设置 `MOCK_PAYMENT=0`、商品 ID、offerId、AppKey、`WX_APPID`、`WX_APP_SECRET` 和 `WX_VIRTUAL_PAYMENT_ENV=1`。不要设置静态 access_token。
+2. 重新部署 `tangpingMap` 云函数和小程序包，在微信虚拟支付沙箱完成一笔支付。
+3. 用同一个微信账号回到结果页触发 `paymentQuery`。云函数会先用 `query_order` 校验 openid、订单号、支付状态和金额，原子消费订单后发送 `notify_provide_goods`。
+4. 首次发货通知失败时页面会提示稍后重试。再次点击只会重试通知，服务端按交易号幂等发放同一份权益。
+5. 验收日志至少记录查单返回的 `status`、`paid_fee`、`order_id`/`wxpay_order_id`、通知响应和最终解锁结果，确认金额与商品配置一致后再切换 `WX_VIRTUAL_PAYMENT_ENV=0`。
