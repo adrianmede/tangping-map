@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { calculateMonthlyBudget, validateInputs } from '../src/lib/calculator'
+// @ts-expect-error The city catalog is a cloud-function JavaScript module.
+import cities from '../cloudfunctions/tangpingMap/cities'
 
 const base = { savingsWan: 100, age: 45, monthlyPension: 3000, annualReturn: 2, lifestyle: '舒适' as const }
 
 describe('存款躺平计算公式', () => {
+  it('所有地点的四项成本加总等于总价', () => {
+    for (const city of cities) {
+      expect(city.breakdown.rent + city.breakdown.food + city.breakdown.transport + city.breakdown.medical).toBe(city.monthlyCost)
+    }
+  })
   it('收益率为零时按剩余月数平均摊还', () => {
     const result = calculateMonthlyBudget({ ...base, annualReturn: 0 })
     expect(result.horizonMonths).toBe(480)

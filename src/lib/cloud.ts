@@ -3,7 +3,8 @@ import { calculateMonthlyBudget, TangpingInputs } from './calculator'
 
 export type CityResult = { name: string; country: string; monthlyCost: number; status: '躺得起' | '勉强' | '躺不起'; estimateNote: string; tier?: string; feature?: string; breakdown?: { rent: number; food: number; transport: number; medical: number } }
 export type UnlockPlan = { plan: 'single' | 'half_year'; productId: string; priceFen: number; durationDays: number | null; title: string; benefits: string[] }
-export type MapResponse = { ok: boolean; action: 'summary' | 'unlock' | 'detail'; requestId?: string; calculation?: { monthlyBudget: number; horizonMonths: number; formula: string }; cities?: CityResult[]; lockedCount?: number; unlockToken?: string; detailLocked?: boolean; unlockRequired?: boolean; memberActive?: boolean; plan?: UnlockPlan; plans?: UnlockPlan[]; error?: { code: string; message: string } }
+export type VirtualPaymentOrder = { signData: string; paySig: string; signature: string; mode?: string; zoneId?: string; productId?: string; goodsPrice?: number; goodsCount?: number }
+export type MapResponse = { ok: boolean; action: 'summary' | 'unlock' | 'detail' | 'paymentOrder'; requestId?: string; calculation?: { monthlyBudget: number; horizonMonths: number; formula: string }; cities?: CityResult[]; lockedCount?: number; unlockToken?: string; detailLocked?: boolean; unlockRequired?: boolean; memberActive?: boolean; plan?: UnlockPlan; plans?: UnlockPlan[]; paymentOrder?: VirtualPaymentOrder; error?: { code: string; message: string } }
 
 export const unlockPlans: UnlockPlan[] = [
   { plan: 'single', productId: 'tangping_unlock_29', priceFen: 290, durationDays: null, title: '一次性解锁', benefits: ['当前测算的全部地点', '永久保留本次结果'] },
@@ -22,16 +23,26 @@ function safeMockCities(monthlyBudget: number, lifestyle: TangpingInputs['lifest
 
 export function initCloud() { if (typeof wx !== 'undefined' && wx.cloud) wx.cloud.init({ env: CLOUD_ENV_ID || process.env.TARO_APP_CLOUD_ENV_ID || undefined, traceUser: true }) }
 
+export function requestVirtualPayment(order: VirtualPaymentOrder) {
+  if (typeof wx === 'undefined' || !wx.requestVirtualPayment) return Promise.reject(new Error('当前环境不支持微信虚拟支付'))
+  return new Promise<Record<string, unknown>>((resolve, reject) => {
+    const request = wx.requestVirtualPayment
+    if (!request) return reject(new Error('当前环境不支持微信虚拟支付'))
+    request({ ...order, success: resolve, fail: reject })
+  })
+}
+
 export async function tangpingMap(data: Record<string, unknown>) {
   if (Taro.getEnv() === Taro.ENV_TYPE.WEAPP && typeof wx !== 'undefined' && wx.cloud) {
     const response = await wx.cloud.callFunction({ name: 'tangpingMap', data })
     return response.result as MapResponse
   }
   const action = (data.action || 'summary') as MapResponse['action']
+  if (action === 'paymentOrder') return { ok: false, action, requestId: String(data.requestId || ''), error: { code: 'PAYMENT_NOT_CONFIGURED', message: 'H5 不支持微信虚拟支付，请使用微信小程序' } } as MapResponse
   if (action === 'unlock') return { ok: true, action, requestId: String(data.requestId || ''), unlockToken: `mock-${Date.now()}`, plan: unlockPlans.find((item) => item.plan === data.plan) || unlockPlans[0] } as MapResponse
   const inputs = (data.inputs || { savingsWan: 0, age: 85, monthlyPension: 0, annualReturn: 0, lifestyle: '舒适' }) as TangpingInputs
   const calculation = calculateMonthlyBudget(inputs)
-  if (action === 'detail' && !data.unlockToken) return { ok: false, action, error: { code: 'UNLOCK_REQUIRED', message: '请先完成模拟解锁' } } as MapResponse
+  if (action === 'detail' && !data.unlockToken) return { ok: false, action, error: { code: 'UNLOCK_REQUIRED', message: '请先完成解锁' } } as MapResponse
   const cities = safeMockCities(calculation.monthlyBudget, inputs.lifestyle)
   return { ok: true, action, requestId: String(data.requestId || `mock-${Date.now()}`), calculation: { monthlyBudget: calculation.monthlyBudget, horizonMonths: calculation.horizonMonths, formula: '养老金 + 本金按年金公式摊还（活到85岁）' }, cities, plans: unlockPlans, detailLocked: action === 'summary', unlockRequired: action === 'summary' } as MapResponse
 }

@@ -5,7 +5,7 @@ import { Disclaimer } from '../../components/Disclaimer'
 import { Loading } from '../../components/Loading'
 import { UnlockCard } from '../../components/UnlockCard'
 import { calculateMonthlyBudget, Lifestyle, TangpingInputs, validateInputs } from '../../lib/calculator'
-import { MapResponse, tangpingMap, unlockPlans } from '../../lib/cloud'
+import { MapResponse, requestVirtualPayment, tangpingMap, unlockPlans } from '../../lib/cloud'
 import { getLatest, getUnlock, saveLatest, saveUnlock, updateLatest } from '../../lib/storage'
 
 const lifestyles: Lifestyle[] = ['节俭', '舒适', '宽裕']
@@ -37,12 +37,20 @@ export default function HomePage() {
     if (!requestId || !result) return
     setLoading(true)
     try {
-      const issued = await tangpingMap({ action: 'unlock', requestId, plan: selectedPlan })
+      let paymentCallback: Record<string, unknown> | undefined
+      if (MOCK_PAYMENT === '0') {
+        const order = await tangpingMap({ action: 'paymentOrder', requestId, plan: selectedPlan })
+        if (!order.ok || !order.paymentOrder) throw new Error(order.error?.message || '微信虚拟支付尚未配置')
+        const paymentResult = await requestVirtualPayment(order.paymentOrder)
+        const selected = unlockPlans.find((item) => item.plan === selectedPlan) || unlockPlans[0]
+        paymentCallback = { ...paymentResult, productId: selected.productId, plan: selected.plan, amountFen: selected.priceFen, transactionId: paymentResult.transactionId || paymentResult.orderId || '', status: paymentResult.status || 'SUCCESS' }
+      }
+      const issued = await tangpingMap({ action: 'unlock', requestId, plan: selectedPlan, paymentCallback })
       if (!issued.unlockToken) throw new Error('unlock failed')
       saveUnlock(requestId, issued.unlockToken)
       const detail = await tangpingMap({ action: 'detail', requestId, unlockToken: issued.unlockToken, inputs: values })
       setResult(detail); updateLatest(detail)
-    } catch { setError('模拟解锁失败，请稍后再试') } finally { setLoading(false) }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '支付或解锁失败，请稍后再试') } finally { setLoading(false) }
   }
 
   const savedToken = requestId && getUnlock(requestId)

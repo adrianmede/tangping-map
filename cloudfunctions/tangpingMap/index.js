@@ -25,9 +25,18 @@ exports.main = async (event = {}) => {
   const { OPENID } = cloud.getWXContext(); const action = event.action || 'summary'; const requestId = event.requestId || `map-${Date.now()}-${Math.random().toString(36).slice(2)}`
   try {
     if (action === 'plans') return { ok: true, action, plans }
+    if (action === 'paymentOrder') {
+      const plan = plans.find((item) => item.plan === event.plan) || plans[0]
+      if (process.env.MOCK_PAYMENT !== '0') return { ok: true, action, requestId, plan, mode: 'mock' }
+      const signData = process.env.WX_VIRTUAL_PAYMENT_SIGN_DATA
+      const paySig = process.env.WX_VIRTUAL_PAYMENT_PAY_SIG
+      const signature = process.env.WX_VIRTUAL_PAYMENT_SIGNATURE
+      if (!signData || !paySig || !signature) return { ok: false, action, requestId, error: { code: 'PAYMENT_NOT_CONFIGURED', message: '微信虚拟支付尚未配置，暂不能发起支付', retryable: false } }
+      return { ok: true, action, requestId, plan, mode: 'provider-ready', paymentOrder: { signData, paySig, signature, mode: process.env.WX_VIRTUAL_PAYMENT_MODE || 'short_series', zoneId: process.env.WX_VIRTUAL_PAYMENT_ZONE_ID || '1', productId: plan.productId, goodsPrice: plan.priceFen, goodsCount: 1 } }
+    }
     if (action === 'unlock') {
       const plan = plans.find((item) => item.plan === event.plan) || plans[0]
-      const payment = event.paymentCallback || {}
+      const payment = { ...(event.paymentCallback || {}), openid: OPENID }
       if (process.env.MOCK_PAYMENT === '0' && !verifyPaymentCallback(payment, { openid: OPENID, plan: plan.plan, productId: plan.productId, amountFen: plan.priceFen }, process.env.PAYMENT_CALLBACK_SECRET)) return { ok: false, action, requestId, error: { code: 'PAYMENT_REQUIRED', message: '支付回调校验未通过，暂不能发放解锁凭证', retryable: false } }
       return { ok: true, action, requestId, unlockToken: await createUnlock(OPENID, requestId, plan.plan, payment), plan, mode: process.env.MOCK_PAYMENT === '0' ? 'provider-ready' : 'mock' }
     }

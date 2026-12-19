@@ -16,6 +16,7 @@ export default defineConfig({
   compiler: 'webpack5',
   defineConstants: {
     CLOUD_ENV_ID: JSON.stringify(process.env.TARO_APP_CLOUD_ENV_ID || ''),
+    MOCK_PAYMENT: JSON.stringify(process.env.MOCK_PAYMENT || '1'),
   },
   mini: {
     postcss: {
@@ -30,6 +31,6 @@ export default defineConfig({
   h5: {
     publicPath: '/',
     staticDirectory: 'static',
-    htmlPluginOption: { template: 'src/h5/index.html' },
+    htmlPluginOption: { template: 'src/index.html' },
   },
 })

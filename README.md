@@ -51,7 +51,7 @@ npm run build:h5
 
 城市成本由云函数 `cloudfunctions/tangpingMap/cities.js` 维护，当前包含 30+ 个城市、县城、乡镇和农村档。农村档注明自有房或自种菜假设，成本分为房租、吃饭、交通、医疗四项估算，四项之和就是页面显示的总价。免费接口只下发按成本排序后的前 5 个地点，付费接口通过解锁凭证后才下发全量。
 
-`MOCK_PAYMENT=1` 时只允许开发测试中的模拟解锁。`MOCK_PAYMENT=0` 时，云函数必须收到支付服务端回调，并用 `PAYMENT_CALLBACK_SECRET` 校验 `openid`、商品 ID、金额、交易号、状态和签名。回调缺失或签名错误时不会发放 `unlockToken`。客户端传入一个“已支付”字段不能绕过这项校验。
+`MOCK_PAYMENT=1` 时只允许开发测试中的模拟解锁。`MOCK_PAYMENT=0` 时，小程序先从云函数取得微信虚拟支付参数并调用 `wx.requestVirtualPayment`，随后把支付结果交给云函数。云函数用 `PAYMENT_CALLBACK_SECRET` 校验 `openid`、商品 ID、金额、交易号、状态和签名。缺少 `WX_VIRTUAL_PAYMENT_*` 配置、回调缺失或签名错误时不会发放 `unlockToken`。客户端传入一个“已支付”字段不能绕过这项校验。H5 只保留模拟模式。
 
 半年会员保存在 `tangping_memberships`，权益键是 openid，记录包含 `expiresAt`。后续新的测算请求会按 openid 查询有效期，不把会员权益绑定到某一个 requestId。
 
