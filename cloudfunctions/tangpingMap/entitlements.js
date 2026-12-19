@@ -18,7 +18,14 @@ function paymentPayload(callback = {}) {
 }
 
 function paymentOrderPayload(order = {}) {
-  return [order.orderId, order.openid, order.requestId, order.productId, order.plan, order.amountFen, order.nonce].map((value) => String(value || '')).join('|')
+  return JSON.stringify({
+    offerId: String(order.productId || ''),
+    buyQuantity: 1,
+    env: Number(order.env || 0),
+    currencyType: 'CNY',
+    productId: String(order.productId || ''),
+    price: Number(order.amountFen || 0),
+  })
 }
 
 function isPaymentOrderConsumable(order, now = Date.now()) {
@@ -27,10 +34,10 @@ function isPaymentOrderConsumable(order, now = Date.now()) {
   return Number.isFinite(expiresAt) && expiresAt > now
 }
 
-function createPaymentOrder({ openid, requestId, plan, secret }) {
-  if (!secret || !openid || !requestId || !plan) return null
+function createPaymentOrder({ openid, requestId, plan, secret, env = 0 }) {
+  if (!secret || !openid || !requestId || !plan || !plan.productId) return null
   const orderId = `tp-${Date.now()}-${crypto.randomBytes(8).toString('hex')}`
-  const order = { orderId, openid, requestId, productId: plan.productId, plan: plan.plan, amountFen: plan.priceFen, nonce: crypto.randomBytes(12).toString('hex') }
+  const order = { orderId, openid, requestId, productId: plan.productId, plan: plan.plan, amountFen: plan.priceFen, env }
   const signData = paymentOrderPayload(order)
   const paySig = crypto.createHmac('sha256', String(secret)).update(signData).digest('hex')
   const signature = crypto.createHmac('sha256', String(secret)).update(`${signData}|${paySig}`).digest('hex')

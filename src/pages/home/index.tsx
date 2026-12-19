@@ -45,7 +45,7 @@ export default function HomePage() {
         const cloudPlan = order.plan || unlockPlans.find((item) => item.plan === selectedPlan) || unlockPlans[0]
         paymentCallback = { ...paymentResult, orderId: order.paymentOrder.orderId, productId: cloudPlan.productId, plan: cloudPlan.plan, amountFen: cloudPlan.priceFen, transactionId: paymentResult.transactionId || paymentResult.transaction_id || paymentResult.orderId || '' }
       }
-      const issued = await tangpingMap({ action: 'unlock', requestId, plan: selectedPlan, paymentCallback })
+      const issued = await tangpingMap({ action: MOCK_PAYMENT === '0' ? 'paymentQuery' : 'unlock', requestId, plan: selectedPlan, paymentQuery: paymentCallback, paymentCallback })
       if (!issued.unlockToken) throw new Error('unlock failed')
       saveUnlock(requestId, issued.unlockToken)
       const detail = await tangpingMap({ action: 'detail', requestId, unlockToken: issued.unlockToken, inputs: values })
