@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calculateMonthlyBudget } from '../src/lib/calculator'
+import { calculateMonthlyBudget, validateInputs } from '../src/lib/calculator'
 
 const base = { savingsWan: 100, age: 45, monthlyPension: 3000, annualReturn: 2, lifestyle: '舒适' as const }
 
@@ -19,5 +19,11 @@ describe('存款躺平计算公式', () => {
     const result = calculateMonthlyBudget({ ...base, age: 90 })
     expect(result.horizonMonths).toBe(0)
     expect(result.monthlyBudget).toBeGreaterThanOrEqual(3000)
+  })
+
+  it('拒绝空字符串、无限值和超出范围的输入', () => {
+    expect(validateInputs({ ...base, savingsWan: '' as unknown as number })).toContain('填完整')
+    expect(validateInputs({ ...base, annualReturn: Infinity })).toContain('填完整')
+    expect(validateInputs({ ...base, age: 121 })).toContain('合理范围')
   })
 })

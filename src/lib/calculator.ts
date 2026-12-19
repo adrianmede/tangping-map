@@ -49,12 +49,13 @@ export function calculateMonthlyBudget(input: TangpingInputs): Calculation {
 
 export function validateInputs(input: Partial<TangpingInputs>) {
   const values = [input.savingsWan, input.age, input.monthlyPension, input.annualReturn]
-  if (values.some((value) => value === undefined || value === null || Number.isNaN(Number(value)))) {
+  if (values.some((value) => value === undefined || value === null || String(value).trim() === '' || !Number.isFinite(Number(value)))) {
     return '请把四项数字都填完整'
   }
   if (Number(input.savingsWan) < 0 || Number(input.age) < 0 || Number(input.monthlyPension) < 0 || Number(input.annualReturn) < 0) {
     return '数字不能为负数'
   }
+  if (Number(input.age) > 120 || Number(input.savingsWan) > 100000 || Number(input.monthlyPension) > 1000000 || Number(input.annualReturn) > 100) return '请输入合理范围内的数字'
   if (!input.lifestyle) return '请选择生活档位'
   return ''
 }

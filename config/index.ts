@@ -30,5 +30,6 @@ export default defineConfig({
   h5: {
     publicPath: '/',
     staticDirectory: 'static',
+    htmlPluginOption: { template: 'src/h5/index.html' },
   },
 })

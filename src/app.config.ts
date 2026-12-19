@@ -4,6 +4,8 @@ export default {
     'pages/ranking/index',
     'pages/share/index',
     'pages/me/index',
+    'pages/privacy/index',
+    'pages/agreement/index',
   ],
   window: {
     navigationBarTitleText: '存款躺平地图',

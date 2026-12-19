@@ -198,3 +198,6 @@ button {
 .city-rank { width: 44px; color: var(--gold); font-size: 34px; font-weight: 700; }
 .share-canvas { width: 620px; height: 900px; position: absolute; left: -9999px; top: -9999px; }
 .share-image { display: block; width: 100%; margin-top: 28px; border-radius: 18px; }
+.plan-row { display: flex; gap: 18px; margin-top: 24px; }
+.plan-card { flex: 1; padding: 22px 18px; border: 1px solid rgba(167, 184, 178, 0.18); border-radius: 20px; background: var(--panel-light); }
+.plan-card.selected { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(232, 196, 119, 0.18); }

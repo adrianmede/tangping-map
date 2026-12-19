@@ -5,7 +5,7 @@ import { Disclaimer } from '../../components/Disclaimer'
 import { Loading } from '../../components/Loading'
 import { UnlockCard } from '../../components/UnlockCard'
 import { calculateMonthlyBudget, Lifestyle, TangpingInputs, validateInputs } from '../../lib/calculator'
-import { MapResponse, tangpingMap } from '../../lib/cloud'
+import { MapResponse, tangpingMap, unlockPlans } from '../../lib/cloud'
 import { getLatest, getUnlock, saveLatest, saveUnlock, updateLatest } from '../../lib/storage'
 
 const lifestyles: Lifestyle[] = ['节俭', '舒适', '宽裕']
@@ -16,6 +16,7 @@ export default function HomePage() {
   const [requestId, setRequestId] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [selectedPlan, setSelectedPlan] = useState<'single' | 'half_year'>('single')
 
   useDidShow(() => { const latest = getLatest(); if (latest) setValues(latest.inputs) })
   const update = (patch: Partial<TangpingInputs>) => setValues((current) => ({ ...current, ...patch }))
@@ -36,7 +37,7 @@ export default function HomePage() {
     if (!requestId || !result) return
     setLoading(true)
     try {
-      const issued = await tangpingMap({ action: 'unlock', requestId })
+      const issued = await tangpingMap({ action: 'unlock', requestId, plan: selectedPlan })
       if (!issued.unlockToken) throw new Error('unlock failed')
       saveUnlock(requestId, issued.unlockToken)
       const detail = await tangpingMap({ action: 'detail', requestId, unlockToken: issued.unlockToken, inputs: values })
@@ -71,7 +72,7 @@ export default function HomePage() {
           <Text className='body-text muted'>按活到 85 岁口径，剩余 {Math.max(0, Math.round(computed.horizonMonths / 12))} 年。公式为养老金加本金按月摊还，收益率按月复利。</Text>
           <Text className='section-title'>前 5 个结果</Text>
           {(result.cities || []).map((city) => <View className='city-row' key={city.name}><Text>{city.name} · {city.country}</Text><Text className={city.status === '躺得起' ? 'gold' : 'muted'}>{city.status} · 约 {city.monthlyCost.toLocaleString()} 元/月</Text></View>)}
-          {!savedToken && result.detailLocked && <UnlockCard onUnlock={unlock} />}
+          {!savedToken && result.detailLocked && <View><View className='plan-row'>{unlockPlans.map((plan) => <View key={plan.plan} className={selectedPlan === plan.plan ? 'plan-card selected' : 'plan-card'} onClick={() => setSelectedPlan(plan.plan)}><Text className='section-title'>{plan.title}</Text><Text className='body-text gold'>¥{(plan.priceFen / 100).toFixed(1)}</Text><Text className='body-text muted'>{plan.durationDays ? `${plan.durationDays} 天有效` : '本次永久有效'}</Text></View>)}</View><UnlockCard onUnlock={unlock} price={selectedPlan === 'half_year' ? '19.9' : '2.9'} /></View>}
           {savedToken && result.cities && result.cities.length > 5 && <Text className='body-text gold'>已解锁全部 {result.cities.length} 个地点</Text>}
         </View>
       )}

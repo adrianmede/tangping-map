@@ -31,14 +31,20 @@ async function enforceLimits(openid) {
 }
 
 const unlockId = (openid, requestId) => hashId(`${openid}:tangpingMap:${requestId}`)
-async function createUnlock(openid, requestId) {
+async function createUnlock(openid, requestId, plan = 'single') {
   const token = crypto.randomBytes(24).toString('hex')
-  await db.collection('unlock_records').doc(unlockId(openid, requestId)).set({ data: { openid, functionName: 'tangpingMap', requestId, token, plan: 'single', mode: 'mock', createdAt: new Date() } })
+  await db.collection('unlock_records').doc(unlockId(openid, requestId)).set({ data: { openid, functionName: 'tangpingMap', requestId, token, plan, mode: process.env.MOCK_PAYMENT === '0' ? 'provider-ready' : 'mock', createdAt: new Date(), expiresAt: plan === 'half_year' ? new Date(Date.now() + 180 * 86400000) : null } })
   return token
 }
 async function verifyUnlock(openid, requestId, token) {
   if (!openid || !requestId || !token) return false
-  try { const snapshot = await db.collection('unlock_records').doc(unlockId(openid, requestId)).get(); return Boolean(snapshot.data && snapshot.data.token === token) } catch { return false }
+  try {
+    const snapshot = await db.collection('unlock_records').doc(unlockId(openid, requestId)).get()
+    const data = snapshot.data
+    if (!data || data.token !== token) return false
+    if (data.expiresAt && new Date(data.expiresAt).getTime() < Date.now()) return false
+    return true
+  } catch { return false }
 }
 
 module.exports = { LimitError, enforceLimits, createUnlock, verifyUnlock }
