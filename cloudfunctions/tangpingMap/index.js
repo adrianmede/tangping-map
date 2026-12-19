@@ -8,6 +8,20 @@ const plans = [
   { plan: 'half_year', productId: String(process.env.PRODUCT_MEMBER_ID || ''), priceFen: 1990, durationDays: 180, title: '半年会员', benefits: ['180 天内全部地点', '每次新测算都可查看完整榜单'] },
 ]
 const isMockPayment = () => String(process.env.MOCK_PAYMENT || '1') !== '0'
+async function getSessionKey(loginCode, expectedOpenid, context) {
+  const contextSessionKey = context && (context.SESSIONKEY || context.SESSION_KEY || context.session_key)
+  if (contextSessionKey) return String(contextSessionKey)
+  if (!loginCode || !cloud.openapi || !cloud.openapi.auth || typeof cloud.openapi.auth.code2Session !== 'function') return ''
+  try {
+    const result = await cloud.openapi.auth.code2Session({ js_code: String(loginCode) })
+    const sessionKey = result && (result.session_key || result.sessionKey)
+    if (!result || !sessionKey || (result.openid && result.openid !== expectedOpenid)) return ''
+    return String(sessionKey)
+  } catch (error) {
+    console.error('code2Session failed', error && error.message)
+    return ''
+  }
+}
 function calculate(inputs = {}) {
   const savingsWan = Math.max(0, Number(inputs.savingsWan) || 0); const age = Math.min(120, Math.max(0, Number(inputs.age) || 0)); const pension = Math.max(0, Number(inputs.monthlyPension) || 0); const annualReturn = Math.max(0, Number(inputs.annualReturn) || 0)
   const principal = savingsWan * 10000; const horizonMonths = Math.max(0, Math.round((85 - age) * 12)); const monthlyRate = annualReturn / 100 / 12
@@ -32,17 +46,18 @@ function ranked(monthlyBudget, lifestyle) {
 }
 function failure(error) { if (error instanceof LimitError) return { ok: false, error: { code: error.code, message: error.message, retryable: true } }; console.error('tangpingMap failed', error && error.message); return { ok: false, error: { code: 'FUNCTION_ERROR', message: '暂时无法完成测算，请稍后重试', retryable: true } } }
 exports.main = async (event = {}) => {
-  const { OPENID } = cloud.getWXContext(); const action = event.action || 'summary'; const requestId = event.requestId || `map-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  const wxContext = cloud.getWXContext(); const { OPENID } = wxContext; const action = event.action || 'summary'; const requestId = event.requestId || `map-${Date.now()}-${Math.random().toString(36).slice(2)}`
   try {
     if (action === 'plans') return { ok: true, action, plans }
     if (action === 'paymentOrder') {
       const plan = plans.find((item) => item.plan === event.plan) || plans[0]
       if (isMockPayment()) return { ok: true, action, requestId, plan, mode: 'mock' }
       if (!plan.productId) return { ok: false, action, requestId, error: { code: 'PAYMENT_NOT_CONFIGURED', message: '微信虚拟支付商品 ID 尚未配置，暂不能发起支付', retryable: false } }
-      const order = createPaymentOrder({ openid: OPENID, requestId, plan, env: process.env.WX_VIRTUAL_PAYMENT_ENV || 0, secret: process.env.WX_VIRTUAL_PAYMENT_SIGN_SECRET || process.env.PAYMENT_CALLBACK_SECRET })
+      const sessionKey = await getSessionKey(event.loginCode, OPENID, wxContext)
+      const order = createPaymentOrder({ openid: OPENID, requestId, plan, env: process.env.WX_VIRTUAL_PAYMENT_ENV || 0, offerId: process.env.WX_VIRTUAL_PAYMENT_OFFER_ID, appKey: process.env.WX_VIRTUAL_PAYMENT_APP_KEY, sessionKey })
       if (!order) return { ok: false, action, requestId, error: { code: 'PAYMENT_NOT_CONFIGURED', message: '微信虚拟支付签名服务尚未配置，暂不能发起支付', retryable: false } }
       await savePaymentOrder(order)
-      return { ok: true, action, requestId, plan, mode: 'provider-ready', paymentOrder: { orderId: order.orderId, signData: order.signData, paySig: order.paySig, signature: order.signature, mode: process.env.WX_VIRTUAL_PAYMENT_MODE || 'short_series', zoneId: process.env.WX_VIRTUAL_PAYMENT_ZONE_ID || '1', productId: plan.productId, goodsPrice: plan.priceFen, goodsCount: 1 } }
+      return { ok: true, action, requestId, plan, mode: 'provider-ready', paymentOrder: { orderId: order.orderId, signData: order.signData, paySig: order.paySig, signature: order.signature, mode: process.env.WX_VIRTUAL_PAYMENT_MODE || 'short_series_goods' } }
     }
     if (action === 'unlock' || action === 'paymentQuery') {
       const plan = plans.find((item) => item.plan === event.plan) || plans[0]

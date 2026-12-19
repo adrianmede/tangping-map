@@ -37,8 +37,8 @@ describe('支付回调校验', () => {
 
   it('订单签名绑定用户、请求和商品，不能复用静态支付参数', () => {
     const plan = { plan: 'half_year', productId: 'member', priceFen: 1990 }
-    const first = createPaymentOrder({ openid: 'openid-a', requestId: 'request-a', plan, secret: 'order-secret' })
-    const second = createPaymentOrder({ openid: 'openid-b', requestId: 'request-b', plan, secret: 'order-secret' })
+    const first = createPaymentOrder({ openid: 'openid-a', requestId: 'request-a', plan, offerId: 'offer-1', appKey: 'app-key', sessionKey: 'session-a' })
+    const second = createPaymentOrder({ openid: 'openid-b', requestId: 'request-b', plan, offerId: 'offer-1', appKey: 'app-key', sessionKey: 'session-b' })
     expect(first).toBeTruthy()
     expect(second).toBeTruthy()
     expect(first.orderId).not.toBe(second.orderId)
@@ -46,13 +46,19 @@ describe('支付回调校验', () => {
     expect(second.openid).toBe('openid-b')
     const firstSignData = JSON.parse(first.signData)
     const secondSignData = JSON.parse(second.signData)
-    expect(firstSignData.offerId).toBe('member')
+    expect(firstSignData.offerId).toBe('offer-1')
     expect(firstSignData.productId).toBe('member')
     expect(firstSignData.buyQuantity).toBe(1)
+    expect(firstSignData.goodsPrice).toBe(1990)
+    expect(firstSignData.outTradeNo).toBe(first.orderId)
+    expect(firstSignData.currencyType).toBe('CNY')
+    expect(first.paySig).not.toBe(second.paySig)
+    expect(first.signature).not.toBe(second.signature)
     expect(secondSignData.productId).toBe('member')
   })
 
   it('没有云端商品 ID 时拒绝生成支付订单', () => {
-    expect(createPaymentOrder({ openid: 'openid-a', requestId: 'request-a', plan: { plan: 'single', productId: '', priceFen: 290 }, secret: 'order-secret' })).toBeNull()
+    expect(createPaymentOrder({ openid: 'openid-a', requestId: 'request-a', plan: { plan: 'single', productId: '', priceFen: 290 }, offerId: 'offer-1', appKey: 'app-key', sessionKey: 'session-a' })).toBeNull()
+    expect(createPaymentOrder({ openid: 'openid-a', requestId: 'request-a', plan: { plan: 'single', productId: 'single', priceFen: 290 }, offerId: '', appKey: 'app-key', sessionKey: 'session-a' })).toBeNull()
   })
 })

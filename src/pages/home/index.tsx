@@ -39,7 +39,8 @@ export default function HomePage() {
     try {
       let paymentCallback: Record<string, unknown> | undefined
       if (MOCK_PAYMENT === '0') {
-        const order = await tangpingMap({ action: 'paymentOrder', requestId, plan: selectedPlan })
+        const login = await Taro.login()
+        const order = await tangpingMap({ action: 'paymentOrder', requestId, plan: selectedPlan, loginCode: login.code })
         if (!order.ok || !order.paymentOrder) throw new Error(order.error?.message || '微信虚拟支付尚未配置')
         const paymentResult = await requestVirtualPayment(order.paymentOrder)
         const cloudPlan = order.plan || unlockPlans.find((item) => item.plan === selectedPlan) || unlockPlans[0]

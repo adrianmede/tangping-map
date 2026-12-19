@@ -28,7 +28,8 @@ export function requestVirtualPayment(order: VirtualPaymentOrder) {
   return new Promise<Record<string, unknown>>((resolve, reject) => {
     const request = wx.requestVirtualPayment
     if (!request) return reject(new Error('当前环境不支持微信虚拟支付'))
-    request({ ...order, success: resolve, fail: reject })
+    const { orderId: _orderId, ...providerOrder } = order
+    request({ ...providerOrder, success: resolve, fail: reject })
   })
 }
 

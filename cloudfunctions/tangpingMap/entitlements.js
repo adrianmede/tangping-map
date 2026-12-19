@@ -13,18 +13,29 @@ function nextMembershipExpiry(existing, durationDays, now = Date.now()) {
   return new Date(base + durationDays * 86400000)
 }
 
+const PAYMENT_URI = 'requestVirtualPayment'
+
 function paymentPayload(callback = {}) {
-  return [callback.openid, callback.productId, callback.plan, callback.transactionId, callback.status, callback.amountFen].map((value) => String(value || '')).join('|')
+  return JSON.stringify({
+    openid: String(callback.openid || ''),
+    productId: String(callback.productId || ''),
+    plan: String(callback.plan || ''),
+    transactionId: String(callback.transactionId || ''),
+    status: String(callback.status || ''),
+    amountFen: Number(callback.amountFen || 0),
+  })
 }
 
 function paymentOrderPayload(order = {}) {
   return JSON.stringify({
-    offerId: String(order.productId || ''),
+    offerId: String(order.offerId || ''),
     buyQuantity: 1,
     env: Number(order.env || 0),
     currencyType: 'CNY',
     productId: String(order.productId || ''),
-    price: Number(order.amountFen || 0),
+    goodsPrice: Number(order.amountFen || 0),
+    outTradeNo: String(order.orderId || ''),
+    attach: JSON.stringify({ requestId: String(order.requestId || ''), plan: String(order.plan || '') }),
   })
 }
 
@@ -34,13 +45,13 @@ function isPaymentOrderConsumable(order, now = Date.now()) {
   return Number.isFinite(expiresAt) && expiresAt > now
 }
 
-function createPaymentOrder({ openid, requestId, plan, secret, env = 0 }) {
-  if (!secret || !openid || !requestId || !plan || !plan.productId) return null
+function createPaymentOrder({ openid, requestId, plan, appKey, sessionKey, offerId, env = 0 }) {
+  if (!appKey || !sessionKey || !offerId || !openid || !requestId || !plan || !plan.productId) return null
   const orderId = `tp-${Date.now()}-${crypto.randomBytes(8).toString('hex')}`
-  const order = { orderId, openid, requestId, productId: plan.productId, plan: plan.plan, amountFen: plan.priceFen, env }
+  const order = { orderId, openid, requestId, productId: plan.productId, plan: plan.plan, amountFen: plan.priceFen, offerId, env }
   const signData = paymentOrderPayload(order)
-  const paySig = crypto.createHmac('sha256', String(secret)).update(signData).digest('hex')
-  const signature = crypto.createHmac('sha256', String(secret)).update(`${signData}|${paySig}`).digest('hex')
+  const paySig = crypto.createHmac('sha256', String(appKey)).update(`${PAYMENT_URI}&${signData}`).digest('hex')
+  const signature = crypto.createHmac('sha256', String(sessionKey)).update(signData).digest('hex')
   return { ...order, signData, paySig, signature }
 }
 
@@ -57,4 +68,4 @@ function verifyPaymentCallback(callback, expected = {}, secret) {
   return crypto.timingSafeEqual(Buffer.from(actual), Buffer.from(expectedSignature))
 }
 
-module.exports = { membershipKey, isMembershipActive, nextMembershipExpiry, paymentPayload, paymentOrderPayload, isPaymentOrderConsumable, createPaymentOrder, signPaymentCallback, verifyPaymentCallback }
+module.exports = { membershipKey, isMembershipActive, nextMembershipExpiry, paymentPayload, paymentOrderPayload, isPaymentOrderConsumable, createPaymentOrder, signPaymentCallback, verifyPaymentCallback, PAYMENT_URI }
