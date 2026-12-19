@@ -1,0 +1,36 @@
+{
+  "name": "tangping-map",
+  "version": "0.1.0",
+  "private": true,
+  "description": "存款躺平地图微信小程序测试包骨架",
+  "scripts": {
+    "dev:weapp": "taro build --type weapp --watch",
+    "build:weapp": "taro build --type weapp",
+    "dev:h5": "taro build --type h5 --watch",
+    "build:h5": "taro build --type h5",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@tarojs/components": "3.6.35",
+    "@tarojs/plugin-framework-react": "3.6.35",
+    "@tarojs/plugin-platform-h5": "^3.6.35",
+    "@tarojs/react": "^3.6.35",
+    "@tarojs/runtime": "3.6.35",
+    "@tarojs/shared": "3.6.35",
+    "@tarojs/taro": "3.6.35",
+    "react": "18.2.0",
+    "react-dom": "18.2.0"
+  },
+  "devDependencies": {
+    "@tarojs/cli": "3.6.35",
+    "@tarojs/webpack5-runner": "3.6.35",
+    "@types/react": "18.2.79",
+    "@types/react-dom": "18.2.25",
+    "babel-preset-taro": "^3.6.35",
+    "sass": "1.77.8",
+    "typescript": "5.4.5",
+    "vitest": "1.6.0",
+    "webpack": "^5.88.2"
+  }
+}

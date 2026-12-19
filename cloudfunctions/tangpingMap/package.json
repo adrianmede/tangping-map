@@ -1,0 +1,5 @@
+{
+  "name": "tangping-map-cloud-function",
+  "private": true,
+  "dependencies": { "wx-server-sdk": "latest" }
+}

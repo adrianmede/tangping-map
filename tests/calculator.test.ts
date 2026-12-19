@@ -1,0 +1,23 @@
+import { describe, expect, it } from 'vitest'
+import { calculateMonthlyBudget } from '../src/lib/calculator'
+
+const base = { savingsWan: 100, age: 45, monthlyPension: 3000, annualReturn: 2, lifestyle: '舒适' as const }
+
+describe('存款躺平计算公式', () => {
+  it('收益率为零时按剩余月数平均摊还', () => {
+    const result = calculateMonthlyBudget({ ...base, annualReturn: 0 })
+    expect(result.horizonMonths).toBe(480)
+    expect(result.monthlyBudget).toBeCloseTo(5083.333, 2)
+  })
+
+  it('存款为零仍能使用养老金计算', () => {
+    const result = calculateMonthlyBudget({ ...base, savingsWan: 0 })
+    expect(result.monthlyBudget).toBe(3000)
+  })
+
+  it('年龄超过85岁不会崩溃', () => {
+    const result = calculateMonthlyBudget({ ...base, age: 90 })
+    expect(result.horizonMonths).toBe(0)
+    expect(result.monthlyBudget).toBeGreaterThanOrEqual(3000)
+  })
+})

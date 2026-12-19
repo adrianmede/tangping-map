@@ -1,0 +1,81 @@
+import { Button, Input, Picker, Text, View } from '@tarojs/components'
+import Taro, { useDidShow } from '@tarojs/taro'
+import { useState } from 'react'
+import { Disclaimer } from '../../components/Disclaimer'
+import { Loading } from '../../components/Loading'
+import { UnlockCard } from '../../components/UnlockCard'
+import { calculateMonthlyBudget, Lifestyle, TangpingInputs, validateInputs } from '../../lib/calculator'
+import { MapResponse, tangpingMap } from '../../lib/cloud'
+import { getLatest, getUnlock, saveLatest, saveUnlock, updateLatest } from '../../lib/storage'
+
+const lifestyles: Lifestyle[] = ['节俭', '舒适', '宽裕']
+
+export default function HomePage() {
+  const [values, setValues] = useState<TangpingInputs>({ savingsWan: 100, age: 45, monthlyPension: 3000, annualReturn: 2, lifestyle: '舒适' })
+  const [result, setResult] = useState<MapResponse | null>(null)
+  const [requestId, setRequestId] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  useDidShow(() => { const latest = getLatest(); if (latest) setValues(latest.inputs) })
+  const update = (patch: Partial<TangpingInputs>) => setValues((current) => ({ ...current, ...patch }))
+
+  const calculate = async () => {
+    const message = validateInputs(values)
+    if (message) { setError(message); return }
+    setLoading(true); setError('')
+    try {
+      const request = `map-${Date.now()}`
+      const response = await tangpingMap({ action: 'summary', requestId: request, inputs: values })
+      setResult(response); setRequestId(response.requestId || request)
+      if (response.calculation && response.cities) saveLatest({ id: response.requestId || request, createdAt: new Date().toISOString(), inputs: values, monthlyBudget: response.calculation.monthlyBudget, cities: response.cities, unlocked: false })
+    } catch { setError('暂时无法完成测算，请稍后重试') } finally { setLoading(false) }
+  }
+
+  const unlock = async () => {
+    if (!requestId || !result) return
+    setLoading(true)
+    try {
+      const issued = await tangpingMap({ action: 'unlock', requestId })
+      if (!issued.unlockToken) throw new Error('unlock failed')
+      saveUnlock(requestId, issued.unlockToken)
+      const detail = await tangpingMap({ action: 'detail', requestId, unlockToken: issued.unlockToken, inputs: values })
+      setResult(detail); updateLatest(detail)
+    } catch { setError('模拟解锁失败，请稍后再试') } finally { setLoading(false) }
+  }
+
+  const savedToken = requestId && getUnlock(requestId)
+  const computed = result?.calculation || (result ? calculateMonthlyBudget(values) : null)
+
+  return (
+    <View className='page'>
+      <Text className='page-title'>存款躺平地图</Text>
+      <Text className='page-subtitle'>算算每月能花多少，再看看哪里更适合慢下来。</Text>
+      <View className='section'>
+        <Text className='section-title'>你的基础信息</Text>
+        <Input className='input' type='digit' value={String(values.savingsWan)} onInput={(event) => update({ savingsWan: Number(event.detail.value) })} placeholder='存款，单位：万元' />
+        <Input className='input' type='number' value={String(values.age)} onInput={(event) => update({ age: Number(event.detail.value) })} placeholder='当前年龄' />
+        <Input className='input' type='digit' value={String(values.monthlyPension)} onInput={(event) => update({ monthlyPension: Number(event.detail.value) })} placeholder='月养老金，单位：元' />
+        <Input className='input' type='digit' value={String(values.annualReturn)} onInput={(event) => update({ annualReturn: Number(event.detail.value) })} placeholder='年化收益率，例如 2' />
+        <Picker mode='selector' range={lifestyles} value={lifestyles.indexOf(values.lifestyle)} onChange={(event) => update({ lifestyle: lifestyles[Number(event.detail.value)] })}>
+          <View className='input'><Text>生活档位 · {values.lifestyle}</Text></View>
+        </Picker>
+        <Button className='button' onClick={calculate}>开始测算</Button>
+      </View>
+      {loading && <Loading label='正在计算你的躺平额度……' />}
+      {error && <View className='error-box'><Text>{error}</Text></View>}
+      {result?.ok && computed && !loading && (
+        <View className='section'>
+          <Text className='section-title'>测算结果</Text>
+          <Text className='body-text'>每月可花约 <Text className='gold'>{Math.round(computed.monthlyBudget).toLocaleString()} 元</Text></Text>
+          <Text className='body-text muted'>按活到 85 岁口径，剩余 {Math.max(0, Math.round(computed.horizonMonths / 12))} 年。公式为养老金加本金按月摊还，收益率按月复利。</Text>
+          <Text className='section-title'>前 5 个结果</Text>
+          {(result.cities || []).map((city) => <View className='city-row' key={city.name}><Text>{city.name} · {city.country}</Text><Text className={city.status === '躺得起' ? 'gold' : 'muted'}>{city.status} · 约 {city.monthlyCost.toLocaleString()} 元/月</Text></View>)}
+          {!savedToken && result.detailLocked && <UnlockCard onUnlock={unlock} />}
+          {savedToken && result.cities && result.cities.length > 5 && <Text className='body-text gold'>已解锁全部 {result.cities.length} 个地点</Text>}
+        </View>
+      )}
+      <Disclaimer />
+    </View>
+  )
+}

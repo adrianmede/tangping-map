@@ -1,0 +1,22 @@
+{
+  "description": "存款躺平地图阶段一测试包",
+  "compileType": "miniprogram",
+  "projectname": "tangping-map",
+  "appid": "touristappid",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "minified": true,
+    "postcss": true,
+    "minifyWXML": true,
+    "minifyWXSS": true,
+    "uploadWithSourceMap": true
+  },
+  "compileOptions": {
+    "minify": true
+  },
+  "miniprogramRoot": "dist",
+  "cloudfunctionRoot": "cloudfunctions",
+  "condition": {}
+}
