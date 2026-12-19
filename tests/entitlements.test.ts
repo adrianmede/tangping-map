@@ -85,6 +85,18 @@ describe('access_token 获取和发货通知', () => {
     expect(calls[0].url).toContain('/cgi-bin/token?grant_type=client_credential')
   })
 
+  it('token 请求失败时不会伪造 token，后续刷新请求成功即可恢复', async () => {
+    let attempts = 0
+    const request = async () => {
+      attempts += 1
+      if (attempts === 1) throw new Error('temporary network failure')
+      return { access_token: 'token-after-retry', expires_in: 7200 }
+    }
+    await expect(getAccessToken({ appId: 'wx-retry', appSecret: 'secret-retry', request, forceRefresh: true, now: 2_000_000 })).rejects.toThrow('temporary network failure')
+    await expect(getAccessToken({ appId: 'wx-retry', appSecret: 'secret-retry', request, forceRefresh: true, now: 2_000_000 })).resolves.toBe('token-after-retry')
+    expect(attempts).toBe(2)
+  })
+
   it('发货通知按微信订单号发送，失败可识别并由上层重试', async () => {
     const calls: Array<{ url: string; body: string }> = []
     const request = async (url: string, body: string) => {
