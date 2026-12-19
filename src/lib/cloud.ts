@@ -3,12 +3,12 @@ import { calculateMonthlyBudget, TangpingInputs } from './calculator'
 
 export type CityResult = { name: string; country: string; monthlyCost: number; status: '躺得起' | '勉强' | '躺不起'; estimateNote: string; tier?: string; feature?: string; breakdown?: { rent: number; food: number; transport: number; medical: number } }
 export type UnlockPlan = { plan: 'single' | 'half_year'; productId: string; priceFen: number; durationDays: number | null; title: string; benefits: string[] }
-export type VirtualPaymentOrder = { signData: string; paySig: string; signature: string; mode?: string; zoneId?: string; productId?: string; goodsPrice?: number; goodsCount?: number }
+export type VirtualPaymentOrder = { orderId?: string; signData: string; paySig: string; signature: string; mode?: string; zoneId?: string; productId?: string; goodsPrice?: number; goodsCount?: number }
 export type MapResponse = { ok: boolean; action: 'summary' | 'unlock' | 'detail' | 'paymentOrder'; requestId?: string; calculation?: { monthlyBudget: number; horizonMonths: number; formula: string }; cities?: CityResult[]; lockedCount?: number; unlockToken?: string; detailLocked?: boolean; unlockRequired?: boolean; memberActive?: boolean; plan?: UnlockPlan; plans?: UnlockPlan[]; paymentOrder?: VirtualPaymentOrder; error?: { code: string; message: string } }
 
 export const unlockPlans: UnlockPlan[] = [
-  { plan: 'single', productId: 'tangping_unlock_29', priceFen: 290, durationDays: null, title: '一次性解锁', benefits: ['当前测算的全部地点', '永久保留本次结果'] },
-  { plan: 'half_year', productId: 'tangping_member_1990_6m', priceFen: 1990, durationDays: 180, title: '半年会员', benefits: ['180 天内全部地点', '每次新测算都可查看完整榜单'] },
+  { plan: 'single', productId: '', priceFen: 290, durationDays: null, title: '一次性解锁', benefits: ['当前测算的全部地点', '永久保留本次结果'] },
+  { plan: 'half_year', productId: '', priceFen: 1990, durationDays: 180, title: '半年会员', benefits: ['180 天内全部地点', '每次新测算都可查看完整榜单'] },
 ]
 
 function safeMockCities(monthlyBudget: number, lifestyle: TangpingInputs['lifestyle']): CityResult[] {

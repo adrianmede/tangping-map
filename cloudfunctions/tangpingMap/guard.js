@@ -1,6 +1,6 @@
 const cloud = require('wx-server-sdk')
 const crypto = require('crypto')
-const { membershipKey, isMembershipActive, nextMembershipExpiry } = require('./entitlements')
+const { membershipKey, isMembershipActive, nextMembershipExpiry, isPaymentOrderConsumable } = require('./entitlements')
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV, traceUser: true })
 const db = cloud.database()
@@ -93,7 +93,7 @@ async function consumePaymentOrder(orderId, transactionId) {
       throw error
     }
     const order = snapshot && snapshot.data
-    if (!order || order.status !== 'pending' || new Date(order.expiresAt).getTime() <= Date.now()) return false
+    if (!isPaymentOrderConsumable(order)) return false
     await ref.update({ data: { status: 'consumed', transactionId, consumedAt: new Date() } })
     return true
   })

@@ -1,6 +1,6 @@
 const cloud = require('wx-server-sdk')
-const { LimitError, enforceLimits, createUnlock, verifyUnlock, hasActiveMembership } = require('./guard')
-const { verifyPaymentCallback } = require('./entitlements')
+const { LimitError, enforceLimits, createUnlock, verifyUnlock, hasActiveMembership, savePaymentOrder, getPaymentOrder, consumePaymentOrder } = require('./guard')
+const { createPaymentOrder, verifyPaymentCallback } = require('./entitlements')
 const cities = require('./cities')
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV, traceUser: true })
 const plans = [
@@ -18,7 +18,16 @@ function calculate(inputs = {}) {
 }
 function ranked(monthlyBudget, lifestyle) {
   const multiplier = lifestyle === '节俭' ? 0.85 : lifestyle === '宽裕' ? 1.25 : 1
-  return cities.map((city) => { const monthlyCost = Math.round(city.monthlyCost * multiplier); return { ...city, monthlyCost, status: monthlyBudget >= monthlyCost ? '躺得起' : monthlyBudget >= monthlyCost * 0.85 ? '勉强' : '躺不起' } }).sort((a, b) => a.monthlyCost - b.monthlyCost)
+  return cities.map((city) => {
+    const breakdown = {
+      rent: Math.round(city.breakdown.rent * multiplier),
+      food: Math.round(city.breakdown.food * multiplier),
+      transport: Math.round(city.breakdown.transport * multiplier),
+      medical: Math.round(city.breakdown.medical * multiplier),
+    }
+    const monthlyCost = breakdown.rent + breakdown.food + breakdown.transport + breakdown.medical
+    return { ...city, monthlyCost, breakdown, status: monthlyBudget >= monthlyCost ? '躺得起' : monthlyBudget >= monthlyCost * 0.85 ? '勉强' : '躺不起' }
+  }).sort((a, b) => a.monthlyCost - b.monthlyCost)
 }
 function failure(error) { if (error instanceof LimitError) return { ok: false, error: { code: error.code, message: error.message, retryable: true } }; console.error('tangpingMap failed', error && error.message); return { ok: false, error: { code: 'FUNCTION_ERROR', message: '暂时无法完成测算，请稍后重试', retryable: true } } }
 exports.main = async (event = {}) => {
@@ -28,16 +37,19 @@ exports.main = async (event = {}) => {
     if (action === 'paymentOrder') {
       const plan = plans.find((item) => item.plan === event.plan) || plans[0]
       if (process.env.MOCK_PAYMENT !== '0') return { ok: true, action, requestId, plan, mode: 'mock' }
-      const signData = process.env.WX_VIRTUAL_PAYMENT_SIGN_DATA
-      const paySig = process.env.WX_VIRTUAL_PAYMENT_PAY_SIG
-      const signature = process.env.WX_VIRTUAL_PAYMENT_SIGNATURE
-      if (!signData || !paySig || !signature) return { ok: false, action, requestId, error: { code: 'PAYMENT_NOT_CONFIGURED', message: '微信虚拟支付尚未配置，暂不能发起支付', retryable: false } }
-      return { ok: true, action, requestId, plan, mode: 'provider-ready', paymentOrder: { signData, paySig, signature, mode: process.env.WX_VIRTUAL_PAYMENT_MODE || 'short_series', zoneId: process.env.WX_VIRTUAL_PAYMENT_ZONE_ID || '1', productId: plan.productId, goodsPrice: plan.priceFen, goodsCount: 1 } }
+      const order = createPaymentOrder({ openid: OPENID, requestId, plan, secret: process.env.WX_VIRTUAL_PAYMENT_SIGN_SECRET || process.env.PAYMENT_CALLBACK_SECRET })
+      if (!order) return { ok: false, action, requestId, error: { code: 'PAYMENT_NOT_CONFIGURED', message: '微信虚拟支付签名服务尚未配置，暂不能发起支付', retryable: false } }
+      await savePaymentOrder(order)
+      return { ok: true, action, requestId, plan, mode: 'provider-ready', paymentOrder: { orderId: order.orderId, signData: order.signData, paySig: order.paySig, signature: order.signature, mode: process.env.WX_VIRTUAL_PAYMENT_MODE || 'short_series', zoneId: process.env.WX_VIRTUAL_PAYMENT_ZONE_ID || '1', productId: plan.productId, goodsPrice: plan.priceFen, goodsCount: 1 } }
     }
     if (action === 'unlock') {
       const plan = plans.find((item) => item.plan === event.plan) || plans[0]
-      const payment = { ...(event.paymentCallback || {}), openid: OPENID }
-      if (process.env.MOCK_PAYMENT === '0' && !verifyPaymentCallback(payment, { openid: OPENID, plan: plan.plan, productId: plan.productId, amountFen: plan.priceFen }, process.env.PAYMENT_CALLBACK_SECRET)) return { ok: false, action, requestId, error: { code: 'PAYMENT_REQUIRED', message: '支付回调校验未通过，暂不能发放解锁凭证', retryable: false } }
+      const payment = event.paymentCallback || {}
+      if (process.env.MOCK_PAYMENT === '0') {
+        const order = await getPaymentOrder(payment.orderId)
+        if (!order || order.openid !== OPENID || order.requestId !== requestId || order.plan !== plan.plan || order.productId !== plan.productId || order.amountFen !== plan.priceFen) return { ok: false, action, requestId, error: { code: 'PAYMENT_ORDER_INVALID', message: '支付订单无效或已过期', retryable: false } }
+        if (!verifyPaymentCallback(payment, { openid: OPENID, plan: plan.plan, productId: plan.productId, amountFen: plan.priceFen }, process.env.PAYMENT_CALLBACK_SECRET || process.env.WX_VIRTUAL_PAYMENT_SIGN_SECRET) || !(await consumePaymentOrder(payment.orderId, payment.transactionId))) return { ok: false, action, requestId, error: { code: 'PAYMENT_REQUIRED', message: '微信支付回调或查单校验未通过，暂不能发放解锁凭证', retryable: false } }
+      }
       return { ok: true, action, requestId, unlockToken: await createUnlock(OPENID, requestId, plan.plan, payment), plan, mode: process.env.MOCK_PAYMENT === '0' ? 'provider-ready' : 'mock' }
     }
     await enforceLimits(OPENID)

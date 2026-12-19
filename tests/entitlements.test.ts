@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error The cloud function helper is plain JavaScript by design.
-import { isMembershipActive, nextMembershipExpiry, signPaymentCallback, verifyPaymentCallback } from '../cloudfunctions/tangpingMap/entitlements'
+import { createPaymentOrder, isMembershipActive, isPaymentOrderConsumable, membershipKey, nextMembershipExpiry, signPaymentCallback, verifyPaymentCallback } from '../cloudfunctions/tangpingMap/entitlements'
 
 describe('半年会员权益', () => {
   it('按 openid 记录并只由到期时间决定是否有效', () => {
@@ -10,6 +10,17 @@ describe('半年会员权益', () => {
     expect(isMembershipActive({ ...record, openid: 'openid-b' }, now)).toBe(true)
     expect(isMembershipActive({ ...record, expiresAt: new Date(now) }, now)).toBe(false)
     expect(nextMembershipExpiry(record, 180, now).getTime()).toBe(now + 360 * 86400000)
+    expect(membershipKey('openid-a')).not.toBe(membershipKey('openid-b'))
+  })
+})
+
+describe('支付订单重放保护', () => {
+  it('只允许未过期的 pending 订单消费一次', () => {
+    const now = Date.parse('2026-12-19T00:00:00.000Z')
+    const pending = { status: 'pending', expiresAt: new Date(now + 60_000) }
+    expect(isPaymentOrderConsumable(pending, now)).toBe(true)
+    expect(isPaymentOrderConsumable({ ...pending, status: 'consumed' }, now)).toBe(false)
+    expect(isPaymentOrderConsumable({ ...pending, expiresAt: new Date(now) }, now)).toBe(false)
   })
 })
 
@@ -21,5 +32,17 @@ describe('支付回调校验', () => {
     expect(verifyPaymentCallback(signed, { openid: 'openid-a', productId: 'member', plan: 'half_year', amountFen: 1990 }, secret)).toBe(true)
     expect(verifyPaymentCallback({ ...signed, amountFen: 1 }, { openid: 'openid-a', productId: 'member', plan: 'half_year', amountFen: 1990 }, secret)).toBe(false)
     expect(verifyPaymentCallback(callback, { openid: 'openid-a', productId: 'member', plan: 'half_year', amountFen: 1990 }, secret)).toBe(false)
+    expect(verifyPaymentCallback({ ...signed, openid: 'openid-b' }, { openid: 'openid-a', productId: 'member', plan: 'half_year', amountFen: 1990 }, secret)).toBe(false)
+  })
+
+  it('订单签名绑定用户、请求和商品，不能复用静态支付参数', () => {
+    const plan = { plan: 'half_year', productId: 'member', priceFen: 1990 }
+    const first = createPaymentOrder({ openid: 'openid-a', requestId: 'request-a', plan, secret: 'order-secret' })
+    const second = createPaymentOrder({ openid: 'openid-b', requestId: 'request-b', plan, secret: 'order-secret' })
+    expect(first).toBeTruthy()
+    expect(second).toBeTruthy()
+    expect(first.orderId).not.toBe(second.orderId)
+    expect(first.signData).toContain('openid-a')
+    expect(second.signData).toContain('openid-b')
   })
 })

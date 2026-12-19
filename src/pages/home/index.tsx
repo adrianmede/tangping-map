@@ -42,8 +42,8 @@ export default function HomePage() {
         const order = await tangpingMap({ action: 'paymentOrder', requestId, plan: selectedPlan })
         if (!order.ok || !order.paymentOrder) throw new Error(order.error?.message || '微信虚拟支付尚未配置')
         const paymentResult = await requestVirtualPayment(order.paymentOrder)
-        const selected = unlockPlans.find((item) => item.plan === selectedPlan) || unlockPlans[0]
-        paymentCallback = { ...paymentResult, productId: selected.productId, plan: selected.plan, amountFen: selected.priceFen, transactionId: paymentResult.transactionId || paymentResult.orderId || '', status: paymentResult.status || 'SUCCESS' }
+        const cloudPlan = order.plan || unlockPlans.find((item) => item.plan === selectedPlan) || unlockPlans[0]
+        paymentCallback = { ...paymentResult, orderId: order.paymentOrder.orderId, productId: cloudPlan.productId, plan: cloudPlan.plan, amountFen: cloudPlan.priceFen, transactionId: paymentResult.transactionId || paymentResult.transaction_id || paymentResult.orderId || '' }
       }
       const issued = await tangpingMap({ action: 'unlock', requestId, plan: selectedPlan, paymentCallback })
       if (!issued.unlockToken) throw new Error('unlock failed')
@@ -55,6 +55,7 @@ export default function HomePage() {
 
   const savedToken = requestId && getUnlock(requestId)
   const computed = result?.calculation || (result ? calculateMonthlyBudget(values) : null)
+  const plans = result?.plans || unlockPlans
 
   return (
     <View className='page'>
@@ -80,7 +81,7 @@ export default function HomePage() {
           <Text className='body-text muted'>按活到 85 岁口径，剩余 {Math.max(0, Math.round(computed.horizonMonths / 12))} 年。公式为养老金加本金按月摊还，收益率按月复利。</Text>
           <Text className='section-title'>{result.memberActive || savedToken ? '全部结果' : '前 5 个结果'}</Text>
           {(result.cities || []).map((city) => <View className='city-row' key={city.name}><View><Text>{city.name} · {city.country}</Text><Text className='body-text muted'>{city.tier || '生活档位'} · {city.feature || city.estimateNote}</Text>{city.breakdown && <Text className='body-text muted'>房租 {city.breakdown.rent.toLocaleString()} · 吃饭 {city.breakdown.food.toLocaleString()} · 交通 {city.breakdown.transport.toLocaleString()} · 医疗 {city.breakdown.medical.toLocaleString()}</Text>}</View><Text className={city.status === '躺得起' ? 'gold' : 'muted'}>{city.status} · 约 {city.monthlyCost.toLocaleString()} 元/月</Text></View>)}
-          {!savedToken && result.detailLocked && <View><View className='plan-row'>{unlockPlans.map((plan) => <View key={plan.plan} className={selectedPlan === plan.plan ? 'plan-card selected' : 'plan-card'} onClick={() => setSelectedPlan(plan.plan)}><Text className='section-title'>{plan.title}</Text><Text className='body-text gold'>¥{(plan.priceFen / 100).toFixed(1)}</Text><Text className='body-text muted'>{plan.durationDays ? `${plan.durationDays} 天有效` : '本次永久有效'}</Text></View>)}</View><UnlockCard onUnlock={unlock} price={selectedPlan === 'half_year' ? '19.9' : '2.9'} /></View>}
+          {!savedToken && result.detailLocked && <View><View className='plan-row'>{plans.map((plan) => <View key={plan.plan} className={selectedPlan === plan.plan ? 'plan-card selected' : 'plan-card'} onClick={() => setSelectedPlan(plan.plan)}><Text className='section-title'>{plan.title}</Text><Text className='body-text gold'>¥{(plan.priceFen / 100).toFixed(1)}</Text><Text className='body-text muted'>{plan.durationDays ? `${plan.durationDays} 天有效` : '本次永久有效'}</Text></View>)}</View><UnlockCard onUnlock={unlock} price={selectedPlan === 'half_year' ? '19.9' : '2.9'} /></View>}
           {result.memberActive && <Text className='body-text gold'>半年会员有效期内，已开放全部地点</Text>}
           {savedToken && result.cities && result.cities.length > 5 && <Text className='body-text gold'>已解锁全部 {result.cities.length} 个地点</Text>}
         </View>
