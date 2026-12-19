@@ -14,17 +14,7 @@ function nextMembershipExpiry(existing, durationDays, now = Date.now()) {
 }
 
 const PAYMENT_URI = 'requestVirtualPayment'
-
-function paymentPayload(callback = {}) {
-  return JSON.stringify({
-    openid: String(callback.openid || ''),
-    productId: String(callback.productId || ''),
-    plan: String(callback.plan || ''),
-    transactionId: String(callback.transactionId || ''),
-    status: String(callback.status || ''),
-    amountFen: Number(callback.amountFen || 0),
-  })
-}
+const QUERY_ORDER_URI = '/xpay/query_order'
 
 function paymentOrderPayload(order = {}) {
   return JSON.stringify({
@@ -45,6 +35,49 @@ function isPaymentOrderConsumable(order, now = Date.now()) {
   return Number.isFinite(expiresAt) && expiresAt > now
 }
 
+function paymentQueryPayload({ openid, env = 0, orderId }) {
+  return JSON.stringify({ openid: String(openid || ''), env: Number(env || 0), order_id: String(orderId || '') })
+}
+
+function isProviderOrderPaid(providerOrder = {}, expected = {}) {
+  const status = Number(providerOrder.status)
+  const paid = status === 2 || status === 3 || status === 4
+  const paidFee = Number(providerOrder.paid_fee)
+  const amountMatches = Number.isFinite(paidFee) && paidFee === Number(expected.amountFen)
+  const orderMatches = !providerOrder.order_id || String(providerOrder.order_id) === String(expected.orderId)
+  return paid && amountMatches && orderMatches
+}
+
+function queryOrderSignature(payload, appKey) {
+  if (!appKey || !payload) return ''
+  return crypto.createHmac('sha256', String(appKey)).update(`${QUERY_ORDER_URI}&${payload}`).digest('hex')
+}
+
+function queryProviderOrder({ openid, orderId, env = 0, accessToken, appKey, apiBase = 'https://api.weixin.qq.com', request = defaultHttpRequest }) {
+  if (!openid || !orderId || !accessToken || !appKey) return Promise.resolve(null)
+  const payload = paymentQueryPayload({ openid, env, orderId })
+  const paySig = queryOrderSignature(payload, appKey)
+  const url = `${String(apiBase).replace(/\/$/, '')}${QUERY_ORDER_URI}?access_token=${encodeURIComponent(accessToken)}&pay_sig=${encodeURIComponent(paySig)}`
+  return request(url, payload).then((response) => response && Number(response.errcode || 0) === 0 ? response.order || null : null)
+}
+
+function defaultHttpRequest(url, body) {
+  return new Promise((resolve, reject) => {
+    const https = require('https')
+    const request = https.request(url, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (response) => {
+      let raw = ''
+      response.setEncoding('utf8')
+      response.on('data', (chunk) => { raw += chunk })
+      response.on('end', () => {
+        try { resolve(JSON.parse(raw)) } catch (error) { reject(error) }
+      })
+    })
+    request.on('error', reject)
+    request.write(body)
+    request.end()
+  })
+}
+
 function createPaymentOrder({ openid, requestId, plan, appKey, sessionKey, offerId, env = 0 }) {
   if (!appKey || !sessionKey || !offerId || !openid || !requestId || !plan || !plan.productId) return null
   const orderId = `tp-${Date.now()}-${crypto.randomBytes(8).toString('hex')}`
@@ -55,17 +88,4 @@ function createPaymentOrder({ openid, requestId, plan, appKey, sessionKey, offer
   return { ...order, signData, paySig, signature }
 }
 
-function signPaymentCallback(callback, secret) {
-  return crypto.createHmac('sha256', String(secret || '')).update(paymentPayload(callback)).digest('hex')
-}
-
-function verifyPaymentCallback(callback, expected = {}, secret) {
-  if (!secret || !callback || callback.status !== 'SUCCESS' || !callback.transactionId) return false
-  if (callback.openid !== expected.openid || callback.productId !== expected.productId || (expected.plan && callback.plan !== expected.plan) || Number(callback.amountFen) !== Number(expected.amountFen)) return false
-  const actual = String(callback.signature || '')
-  const expectedSignature = signPaymentCallback(callback, secret)
-  if (!actual || actual.length !== expectedSignature.length) return false
-  return crypto.timingSafeEqual(Buffer.from(actual), Buffer.from(expectedSignature))
-}
-
-module.exports = { membershipKey, isMembershipActive, nextMembershipExpiry, paymentPayload, paymentOrderPayload, isPaymentOrderConsumable, createPaymentOrder, signPaymentCallback, verifyPaymentCallback, PAYMENT_URI }
+module.exports = { membershipKey, isMembershipActive, nextMembershipExpiry, paymentOrderPayload, isPaymentOrderConsumable, paymentQueryPayload, isProviderOrderPaid, queryOrderSignature, queryProviderOrder, createPaymentOrder, PAYMENT_URI, QUERY_ORDER_URI }

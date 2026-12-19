@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error The cloud function helper is plain JavaScript by design.
-import { createPaymentOrder, isMembershipActive, isPaymentOrderConsumable, membershipKey, nextMembershipExpiry, signPaymentCallback, verifyPaymentCallback } from '../cloudfunctions/tangpingMap/entitlements'
+import { createPaymentOrder, isMembershipActive, isPaymentOrderConsumable, isProviderOrderPaid, membershipKey, nextMembershipExpiry, paymentQueryPayload, queryOrderSignature } from '../cloudfunctions/tangpingMap/entitlements'
 
 describe('半年会员权益', () => {
   it('按 openid 记录并只由到期时间决定是否有效', () => {
@@ -24,17 +24,7 @@ describe('支付订单重放保护', () => {
   })
 })
 
-describe('支付回调校验', () => {
-  it('拒绝缺失签名或篡改金额的回调', () => {
-    const secret = 'test-secret'
-    const callback = { openid: 'openid-a', productId: 'member', plan: 'half_year', transactionId: 'tx-1', status: 'SUCCESS', amountFen: 1990 }
-    const signed = { ...callback, signature: signPaymentCallback(callback, secret) }
-    expect(verifyPaymentCallback(signed, { openid: 'openid-a', productId: 'member', plan: 'half_year', amountFen: 1990 }, secret)).toBe(true)
-    expect(verifyPaymentCallback({ ...signed, amountFen: 1 }, { openid: 'openid-a', productId: 'member', plan: 'half_year', amountFen: 1990 }, secret)).toBe(false)
-    expect(verifyPaymentCallback(callback, { openid: 'openid-a', productId: 'member', plan: 'half_year', amountFen: 1990 }, secret)).toBe(false)
-    expect(verifyPaymentCallback({ ...signed, openid: 'openid-b' }, { openid: 'openid-a', productId: 'member', plan: 'half_year', amountFen: 1990 }, secret)).toBe(false)
-  })
-
+describe('支付订单签名', () => {
   it('订单签名绑定用户、请求和商品，不能复用静态支付参数', () => {
     const plan = { plan: 'half_year', productId: 'member', priceFen: 1990 }
     const first = createPaymentOrder({ openid: 'openid-a', requestId: 'request-a', plan, offerId: 'offer-1', appKey: 'app-key', sessionKey: 'session-a' })
@@ -60,5 +50,16 @@ describe('支付回调校验', () => {
   it('没有云端商品 ID 时拒绝生成支付订单', () => {
     expect(createPaymentOrder({ openid: 'openid-a', requestId: 'request-a', plan: { plan: 'single', productId: '', priceFen: 290 }, offerId: 'offer-1', appKey: 'app-key', sessionKey: 'session-a' })).toBeNull()
     expect(createPaymentOrder({ openid: 'openid-a', requestId: 'request-a', plan: { plan: 'single', productId: 'single', priceFen: 290 }, offerId: '', appKey: 'app-key', sessionKey: 'session-a' })).toBeNull()
+  })
+})
+
+describe('服务端微信查单', () => {
+  it('查单请求只绑定 openid 和 outTradeNo，支付状态和金额均需匹配', () => {
+    const payload = paymentQueryPayload({ openid: 'openid-a', env: 0, orderId: 'tp-order-a' })
+    expect(JSON.parse(payload)).toEqual({ openid: 'openid-a', env: 0, order_id: 'tp-order-a' })
+    expect(queryOrderSignature(payload, 'app-key')).toHaveLength(64)
+    expect(isProviderOrderPaid({ status: 2, order_id: 'tp-order-a', paid_fee: 290 }, { orderId: 'tp-order-a', amountFen: 290 })).toBe(true)
+    expect(isProviderOrderPaid({ status: 2, order_id: 'tp-order-a', paid_fee: 1 }, { orderId: 'tp-order-a', amountFen: 290 })).toBe(false)
+    expect(isProviderOrderPaid({ status: 1, order_id: 'tp-order-a', paid_fee: 290 }, { orderId: 'tp-order-a', amountFen: 290 })).toBe(false)
   })
 })

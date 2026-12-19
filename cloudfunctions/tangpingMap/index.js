@@ -1,6 +1,6 @@
 const cloud = require('wx-server-sdk')
 const { LimitError, enforceLimits, createUnlock, verifyUnlock, hasActiveMembership, savePaymentOrder, getPaymentOrder, consumePaymentOrder } = require('./guard')
-const { createPaymentOrder, verifyPaymentCallback } = require('./entitlements')
+const { createPaymentOrder, isProviderOrderPaid, queryProviderOrder } = require('./entitlements')
 const cities = require('./cities')
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV, traceUser: true })
 const plans = [
@@ -61,12 +61,17 @@ exports.main = async (event = {}) => {
     }
     if (action === 'unlock' || action === 'paymentQuery') {
       const plan = plans.find((item) => item.plan === event.plan) || plans[0]
-      const payment = event.paymentCallback || event.paymentQuery || {}
+      const payment = event.paymentQuery || {}
       if (!isMockPayment()) {
+        if (action === 'unlock') return { ok: false, action, requestId, error: { code: 'PAYMENT_QUERY_REQUIRED', message: '正式支付必须由服务端查单确认，不能直接使用客户端支付结果', retryable: true } }
         if (!plan.productId) return { ok: false, action, requestId, error: { code: 'PAYMENT_NOT_CONFIGURED', message: '微信虚拟支付商品 ID 尚未配置，暂不能发放解锁凭证', retryable: false } }
         const order = await getPaymentOrder(payment.orderId)
         if (!order || order.openid !== OPENID || order.requestId !== requestId || order.plan !== plan.plan || order.productId !== plan.productId || order.amountFen !== plan.priceFen) return { ok: false, action, requestId, error: { code: 'PAYMENT_ORDER_INVALID', message: '支付订单无效或已过期', retryable: false } }
-        if (!verifyPaymentCallback(payment, { openid: OPENID, plan: plan.plan, productId: plan.productId, amountFen: plan.priceFen }, process.env.PAYMENT_CALLBACK_SECRET || process.env.WX_VIRTUAL_PAYMENT_SIGN_SECRET) || !(await consumePaymentOrder(payment.orderId, payment.transactionId))) return { ok: false, action, requestId, error: { code: 'PAYMENT_REQUIRED', message: '微信支付回调或查单校验未通过，暂不能发放解锁凭证', retryable: false } }
+        const providerOrder = await queryProviderOrder({ openid: OPENID, orderId: order.orderId, env: order.env, accessToken: process.env.WX_VIRTUAL_PAYMENT_ACCESS_TOKEN, appKey: process.env.WX_VIRTUAL_PAYMENT_APP_KEY, apiBase: process.env.WX_API_BASE_URL })
+        if (!isProviderOrderPaid(providerOrder, { orderId: order.orderId, amountFen: order.amountFen })) return { ok: false, action, requestId, error: { code: 'PAYMENT_REQUIRED', message: '微信服务端查单未确认已支付，暂不能发放解锁凭证', retryable: true } }
+        const transactionId = providerOrder.wxpay_order_id || providerOrder.channel_order_id || providerOrder.order_id
+        if (!transactionId || !(await consumePaymentOrder(payment.orderId, transactionId))) return { ok: false, action, requestId, error: { code: 'PAYMENT_REQUIRED', message: '支付订单已消费或查单结果无效', retryable: false } }
+        payment.transactionId = transactionId
       }
       return { ok: true, action, requestId, unlockToken: await createUnlock(OPENID, requestId, plan.plan, payment), plan, mode: isMockPayment() ? 'mock' : 'provider-ready' }
     }

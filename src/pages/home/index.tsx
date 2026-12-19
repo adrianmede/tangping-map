@@ -37,16 +37,15 @@ export default function HomePage() {
     if (!requestId || !result) return
     setLoading(true)
     try {
-      let paymentCallback: Record<string, unknown> | undefined
+      let paymentOrderRef: Record<string, unknown> | undefined
       if (MOCK_PAYMENT === '0') {
         const login = await Taro.login()
         const order = await tangpingMap({ action: 'paymentOrder', requestId, plan: selectedPlan, loginCode: login.code })
         if (!order.ok || !order.paymentOrder) throw new Error(order.error?.message || '微信虚拟支付尚未配置')
-        const paymentResult = await requestVirtualPayment(order.paymentOrder)
-        const cloudPlan = order.plan || unlockPlans.find((item) => item.plan === selectedPlan) || unlockPlans[0]
-        paymentCallback = { ...paymentResult, orderId: order.paymentOrder.orderId, productId: cloudPlan.productId, plan: cloudPlan.plan, amountFen: cloudPlan.priceFen, transactionId: paymentResult.transactionId || paymentResult.transaction_id || paymentResult.orderId || '' }
+        await requestVirtualPayment(order.paymentOrder)
+        paymentOrderRef = { orderId: order.paymentOrder.orderId }
       }
-      const issued = await tangpingMap({ action: MOCK_PAYMENT === '0' ? 'paymentQuery' : 'unlock', requestId, plan: selectedPlan, paymentQuery: paymentCallback, paymentCallback })
+      const issued = await tangpingMap({ action: MOCK_PAYMENT === '0' ? 'paymentQuery' : 'unlock', requestId, plan: selectedPlan, paymentQuery: paymentOrderRef })
       if (!issued.unlockToken) throw new Error('unlock failed')
       saveUnlock(requestId, issued.unlockToken)
       const detail = await tangpingMap({ action: 'detail', requestId, unlockToken: issued.unlockToken, inputs: values })
