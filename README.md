@@ -1,1 +1,3 @@
-# tangping-map
+# 存款躺平地图（重做版）
+
+微信小程序工具：输入存款算每月能花多少，16 城躺平排名。分工：本地 GPT 写代码，Maddy 产品+验收，GitHub 中转。先读 AGENTS.md 和 docs/需求文档.md。
