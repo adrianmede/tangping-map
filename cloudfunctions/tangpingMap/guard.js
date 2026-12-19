@@ -33,6 +33,7 @@ async function enforceLimits(openid) {
 
 const unlockId = (openid, requestId) => hashId(`${openid}:tangpingMap:${requestId}`)
 const paymentId = (transactionId) => hashId(`tangpingMap:payment:${transactionId}`)
+const paymentOrderId = (orderId) => hashId(`tangpingMap:payment-order:${orderId}`)
 
 async function getMembership(openid) {
   if (!openid) return null
@@ -67,6 +68,37 @@ async function getClaimedPayment(transactionId) {
   }
 }
 
+async function savePaymentOrder(order) {
+  await db.collection('tangping_payment_orders').doc(paymentOrderId(order.orderId)).set({ data: { ...order, status: 'pending', createdAt: new Date(), expiresAt: new Date(Date.now() + 10 * 60 * 1000) } })
+}
+
+async function getPaymentOrder(orderId) {
+  if (!orderId) return null
+  try {
+    const snapshot = await db.collection('tangping_payment_orders').doc(paymentOrderId(orderId)).get()
+    return snapshot.data || null
+  } catch (error) {
+    if (String(error.errCode || error.message).includes('not exist')) return null
+    throw error
+  }
+}
+
+async function consumePaymentOrder(orderId, transactionId) {
+  if (!orderId || !transactionId) return false
+  return db.runTransaction(async (transaction) => {
+    const ref = transaction.collection('tangping_payment_orders').doc(paymentOrderId(orderId))
+    let snapshot
+    try { snapshot = await ref.get() } catch (error) {
+      if (String(error.errCode || error.message).includes('not exist')) return false
+      throw error
+    }
+    const order = snapshot && snapshot.data
+    if (!order || order.status !== 'pending' || new Date(order.expiresAt).getTime() <= Date.now()) return false
+    await ref.update({ data: { status: 'consumed', transactionId, consumedAt: new Date() } })
+    return true
+  })
+}
+
 async function createUnlock(openid, requestId, plan = 'single', payment = {}) {
   const claimed = await getClaimedPayment(payment.transactionId)
   if (claimed) {
@@ -76,7 +108,7 @@ async function createUnlock(openid, requestId, plan = 'single', payment = {}) {
   const token = crypto.randomBytes(24).toString('hex')
   const expiresAt = plan === 'half_year' ? await grantMembership(openid, 180) : null
   await db.collection('unlock_records').doc(unlockId(openid, requestId)).set({ data: { openid, functionName: 'tangpingMap', requestId, token, plan, mode: process.env.MOCK_PAYMENT === '0' ? 'provider-ready' : 'mock', createdAt: new Date(), expiresAt } })
-  if (payment.transactionId) await db.collection('tangping_payment_records').doc(paymentId(payment.transactionId)).set({ data: { openid, plan, transactionId: payment.transactionId, unlockToken: token, createdAt: new Date() } })
+  if (payment.transactionId) await db.collection('tangping_payment_records').doc(paymentId(payment.transactionId)).set({ data: { openid, plan, transactionId: payment.transactionId, orderId: payment.orderId || null, unlockToken: token, createdAt: new Date() } })
   return token
 }
 async function verifyUnlock(openid, requestId, token) {
@@ -91,4 +123,4 @@ async function verifyUnlock(openid, requestId, token) {
   } catch { return false }
 }
 
-module.exports = { LimitError, enforceLimits, createUnlock, verifyUnlock, getMembership, hasActiveMembership, grantMembership }
+module.exports = { LimitError, enforceLimits, createUnlock, verifyUnlock, getMembership, hasActiveMembership, grantMembership, savePaymentOrder, getPaymentOrder, consumePaymentOrder }
