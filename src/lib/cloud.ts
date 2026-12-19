@@ -3,7 +3,7 @@ import { calculateMonthlyBudget, TangpingInputs } from './calculator'
 
 export type CityResult = { name: string; country: string; monthlyCost: number; status: '躺得起' | '勉强' | '躺不起'; estimateNote: string; tier?: string; feature?: string; breakdown?: { rent: number; food: number; transport: number; medical: number } }
 export type UnlockPlan = { plan: 'single' | 'half_year'; productId: string; priceFen: number; durationDays: number | null; title: string; benefits: string[] }
-export type MapResponse = { ok: boolean; action: 'summary' | 'unlock' | 'detail'; requestId?: string; calculation?: { monthlyBudget: number; horizonMonths: number; formula: string }; cities?: CityResult[]; lockedCount?: number; unlockToken?: string; detailLocked?: boolean; unlockRequired?: boolean; plan?: UnlockPlan; plans?: UnlockPlan[]; error?: { code: string; message: string } }
+export type MapResponse = { ok: boolean; action: 'summary' | 'unlock' | 'detail'; requestId?: string; calculation?: { monthlyBudget: number; horizonMonths: number; formula: string }; cities?: CityResult[]; lockedCount?: number; unlockToken?: string; detailLocked?: boolean; unlockRequired?: boolean; memberActive?: boolean; plan?: UnlockPlan; plans?: UnlockPlan[]; error?: { code: string; message: string } }
 
 export const unlockPlans: UnlockPlan[] = [
   { plan: 'single', productId: 'tangping_unlock_29', priceFen: 290, durationDays: null, title: '一次性解锁', benefits: ['当前测算的全部地点', '永久保留本次结果'] },
@@ -13,8 +13,10 @@ export const unlockPlans: UnlockPlan[] = [
 function safeMockCities(monthlyBudget: number, lifestyle: TangpingInputs['lifestyle']): CityResult[] {
   const multiplier = lifestyle === '节俭' ? 0.85 : lifestyle === '宽裕' ? 1.25 : 1
   return ['示例地点A', '示例地点B', '示例地点C', '示例地点D', '示例地点E'].map((name, index) => {
-    const monthlyCost = Math.round((2200 + index * 700) * multiplier)
-    return { name, country: '示例', monthlyCost, estimateNote: 'H5 演示数据，真实地点名单只由云函数返回', status: monthlyBudget >= monthlyCost ? '躺得起' : monthlyBudget >= monthlyCost * 0.85 ? '勉强' : '躺不起' }
+    const base = [500 + index * 100, 900 + index * 130, 300 + index * 60, 500 + index * 110]
+    const breakdown = { rent: Math.round(base[0] * multiplier), food: Math.round(base[1] * multiplier), transport: Math.round(base[2] * multiplier), medical: Math.round(base[3] * multiplier) }
+    const monthlyCost = breakdown.rent + breakdown.food + breakdown.transport + breakdown.medical
+    return { name, country: '示例', monthlyCost, tier: 'H5 演示档', feature: 'H5 演示数据，真实地点名单只由云函数返回', estimateNote: 'H5 演示数据', breakdown, status: monthlyBudget >= monthlyCost ? '躺得起' : monthlyBudget >= monthlyCost * 0.85 ? '勉强' : '躺不起' }
   })
 }
 

@@ -1,5 +1,6 @@
 const cloud = require('wx-server-sdk')
-const { LimitError, enforceLimits, createUnlock, verifyUnlock } = require('./guard')
+const { LimitError, enforceLimits, createUnlock, verifyUnlock, hasActiveMembership } = require('./guard')
+const { verifyPaymentCallback } = require('./entitlements')
 const cities = require('./cities')
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV, traceUser: true })
 const plans = [
@@ -24,10 +25,16 @@ exports.main = async (event = {}) => {
   const { OPENID } = cloud.getWXContext(); const action = event.action || 'summary'; const requestId = event.requestId || `map-${Date.now()}-${Math.random().toString(36).slice(2)}`
   try {
     if (action === 'plans') return { ok: true, action, plans }
-    if (action === 'unlock') { const plan = plans.find((item) => item.plan === event.plan) || plans[0]; return { ok: true, action, requestId, unlockToken: await createUnlock(OPENID, requestId, plan.plan), plan, mode: process.env.MOCK_PAYMENT === '0' ? 'provider-ready' : 'mock' } }
+    if (action === 'unlock') {
+      const plan = plans.find((item) => item.plan === event.plan) || plans[0]
+      const payment = event.paymentCallback || {}
+      if (process.env.MOCK_PAYMENT === '0' && !verifyPaymentCallback(payment, { openid: OPENID, plan: plan.plan, productId: plan.productId, amountFen: plan.priceFen }, process.env.PAYMENT_CALLBACK_SECRET)) return { ok: false, action, requestId, error: { code: 'PAYMENT_REQUIRED', message: '支付回调校验未通过，暂不能发放解锁凭证', retryable: false } }
+      return { ok: true, action, requestId, unlockToken: await createUnlock(OPENID, requestId, plan.plan, payment), plan, mode: process.env.MOCK_PAYMENT === '0' ? 'provider-ready' : 'mock' }
+    }
     await enforceLimits(OPENID)
     const calculation = calculate(event.inputs); const rankedCities = ranked(calculation.monthlyBudget, event.inputs && event.inputs.lifestyle)
     if (action === 'detail') { if (!await verifyUnlock(OPENID, requestId, event.unlockToken)) return { ok: false, action, error: { code: 'UNLOCK_REQUIRED', message: '请先完成解锁', retryable: false } }; return { ok: true, action, requestId, calculation, cities: rankedCities, plans, disclaimer: '本工具仅供娱乐测算，不构成理财建议' } }
-    return { ok: true, action: 'summary', requestId, calculation, cities: rankedCities.slice(0, 5), lockedCount: Math.max(0, rankedCities.length - 5), detailLocked: true, unlockRequired: true, plans, disclaimer: '本工具仅供娱乐测算，不构成理财建议', mode: process.env.MOCK_PAYMENT === '0' ? 'provider-ready' : 'mock' }
+    const memberActive = await hasActiveMembership(OPENID)
+    return { ok: true, action: 'summary', requestId, calculation, cities: memberActive ? rankedCities : rankedCities.slice(0, 5), lockedCount: memberActive ? 0 : Math.max(0, rankedCities.length - 5), detailLocked: !memberActive, unlockRequired: !memberActive, memberActive, plans, disclaimer: '本工具仅供娱乐测算，不构成理财建议', mode: process.env.MOCK_PAYMENT === '0' ? 'provider-ready' : 'mock' }
   } catch (error) { return failure(error) }
 }

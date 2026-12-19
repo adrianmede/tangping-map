@@ -29,7 +29,7 @@ export default function HomePage() {
       const request = `map-${Date.now()}`
       const response = await tangpingMap({ action: 'summary', requestId: request, inputs: values })
       setResult(response); setRequestId(response.requestId || request)
-      if (response.calculation && response.cities) saveLatest({ id: response.requestId || request, createdAt: new Date().toISOString(), inputs: values, monthlyBudget: response.calculation.monthlyBudget, cities: response.cities, unlocked: false })
+      if (response.calculation && response.cities) saveLatest({ id: response.requestId || request, createdAt: new Date().toISOString(), inputs: values, monthlyBudget: response.calculation.monthlyBudget, cities: response.cities, unlocked: Boolean(response.memberActive) })
     } catch { setError('暂时无法完成测算，请稍后重试') } finally { setLoading(false) }
   }
 
@@ -70,9 +70,10 @@ export default function HomePage() {
           <Text className='section-title'>测算结果</Text>
           <Text className='body-text'>每月可花约 <Text className='gold'>{Math.round(computed.monthlyBudget).toLocaleString()} 元</Text></Text>
           <Text className='body-text muted'>按活到 85 岁口径，剩余 {Math.max(0, Math.round(computed.horizonMonths / 12))} 年。公式为养老金加本金按月摊还，收益率按月复利。</Text>
-          <Text className='section-title'>前 5 个结果</Text>
-          {(result.cities || []).map((city) => <View className='city-row' key={city.name}><Text>{city.name} · {city.country}</Text><Text className={city.status === '躺得起' ? 'gold' : 'muted'}>{city.status} · 约 {city.monthlyCost.toLocaleString()} 元/月</Text></View>)}
+          <Text className='section-title'>{result.memberActive || savedToken ? '全部结果' : '前 5 个结果'}</Text>
+          {(result.cities || []).map((city) => <View className='city-row' key={city.name}><View><Text>{city.name} · {city.country}</Text><Text className='body-text muted'>{city.tier || '生活档位'} · {city.feature || city.estimateNote}</Text>{city.breakdown && <Text className='body-text muted'>房租 {city.breakdown.rent.toLocaleString()} · 吃饭 {city.breakdown.food.toLocaleString()} · 交通 {city.breakdown.transport.toLocaleString()} · 医疗 {city.breakdown.medical.toLocaleString()}</Text>}</View><Text className={city.status === '躺得起' ? 'gold' : 'muted'}>{city.status} · 约 {city.monthlyCost.toLocaleString()} 元/月</Text></View>)}
           {!savedToken && result.detailLocked && <View><View className='plan-row'>{unlockPlans.map((plan) => <View key={plan.plan} className={selectedPlan === plan.plan ? 'plan-card selected' : 'plan-card'} onClick={() => setSelectedPlan(plan.plan)}><Text className='section-title'>{plan.title}</Text><Text className='body-text gold'>¥{(plan.priceFen / 100).toFixed(1)}</Text><Text className='body-text muted'>{plan.durationDays ? `${plan.durationDays} 天有效` : '本次永久有效'}</Text></View>)}</View><UnlockCard onUnlock={unlock} price={selectedPlan === 'half_year' ? '19.9' : '2.9'} /></View>}
+          {result.memberActive && <Text className='body-text gold'>半年会员有效期内，已开放全部地点</Text>}
           {savedToken && result.cities && result.cities.length > 5 && <Text className='body-text gold'>已解锁全部 {result.cities.length} 个地点</Text>}
         </View>
       )}
